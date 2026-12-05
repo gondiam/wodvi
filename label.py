@@ -1,12 +1,13 @@
-"""Etiqueta los vídeos de data/videos.tsv (movimiento<TAB>url) sin intervención humana.
+"""Etiqueta sin intervención humana los vídeos de data/videos.tsv (movimiento<TAB>url) y los grabados por el
+usuario en data/box/<movimiento>/ (data/box/prueba/ no se toca: es la prueba final).
 
-Material: SAM 3 propone cajas por texto cada 4 s (un frame de cada dos ventanas) y el VLM juez descarta las malas.
+Material: SAM 3 propone cajas por texto cada 6 s (un frame de cada tres ventanas) y el VLM juez descarta las malas.
 Movimiento: cada vídeo trae el movimiento por el que se buscó. El VLM confirma una vez por vídeo, con los frames
 de más movimiento, que de verdad lo muestra; las ventanas de 2 s en que el atleta está quieto pasan a "other".
 (Etiquetar cada ventana con el VLM se probó y no es fiable con un modelo de 8B.)
 
     uv run python label.py      # todo, se puede cortar y reanudar
-    uv run python label.py 10   # prueba: 10 frames (40 s) del primer vídeo, previews en out/preview/, no guarda nada
+    uv run python label.py 7    # prueba: 7 frames (42 s) del primer vídeo, previews en out/preview/, no guarda nada
 """
 import json
 import re
@@ -24,7 +25,7 @@ import torch
 from mediapipe.tasks.python import BaseOptions, vision
 from PIL import Image, ImageDraw
 
-from wod import EQUIPMENT, POSE_FPS, POSE_URL, WIN, ask_vlm, parse_choice
+from wod import EQUIPMENT, MERGE, MOVEMENTS, POSE_FPS, POSE_URL, WIN, ask_vlm, parse_choice
 
 D = Path("data")
 DEVICE = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
@@ -32,7 +33,8 @@ VERIFY = ("These frames are the moments with most movement in a video, in order.
           "Does the video show an athlete doing {}? Answer only yes or no.")
 GRID = ("This image is a grid of {} numbered crops. Which crops show a {} as their main object? "
         "Answer only with the numbers separated by commas, or none.")
-EVERY = 2  # ventanas de 2 s entre frames etiquetados con SAM 3 y juez
+EVERY = 3  # ventanas de 2 s entre frames etiquetados con SAM 3 y juez
+SURE = 0.9  # cajas de SAM 3 que se aceptan sin juez: en la prueba el juez aceptó 18 de 18
 MIN_MOTION = 0.1  # en longitudes de torso; colocarse sobre la barra da 0,02-0,10 y un snatch 0,12-0,30
 
 
@@ -49,7 +51,8 @@ def sam3():
         xyxy, conf, cls = [], [], []
         for c, t in enumerate(texts):
             o = model(vision_embeds=ve, **t)
-            r = proc.post_process_instance_segmentation(o, threshold=0.5,
+            # 0,6: entre 0,5 y 0,6 el juez solo aceptaba el 29 % y casi todo eran clases fantasma
+            r = proc.post_process_instance_segmentation(o, threshold=0.6,
                                                         target_sizes=inp["original_sizes"].tolist())[0]
             xyxy += r["boxes"].tolist(); conf += r["scores"].tolist(); cls += [c] * len(r["boxes"])
         if not xyxy:
@@ -60,7 +63,7 @@ def sam3():
         bar = det.class_id == EQUIPMENT.index("barbell")
         rest = det[~bar].with_nms(threshold=0.7, class_agnostic=True) if (~bar).any() else det[~bar]
         det = sv.Detections.merge([det[bar], rest])
-        return [(int(c), b.tolist()) for c, b in zip(det.class_id, det.xyxy)]
+        return [(int(c), b.tolist(), float(s)) for c, b, s in zip(det.class_id, det.xyxy, det.confidence)]
     return boxes
 
 
@@ -68,26 +71,27 @@ def judge(img, items, cell=160, cols=4):
     """Juez en rejilla: una llamada por clase y frame con hasta 16 recortes numerados.
     Una llamada por caja costaba ~5 s (Ollama lleva cualquier imagen a ~1.000 tokens) y la rejilla cuesta lo mismo.
     Escribir el nombre de la clase en cada celda para juntar clases se probó y no sirve: el VLM lo acepta todo."""
-    kept = []
-    for c in sorted({c for c, _ in items}):
-        boxes = [b for cc, b in items if cc == c and min(b[2] - b[0], b[3] - b[1]) >= 16]
-        for k in range(0, len(boxes), cols * cols):
-            chunk = boxes[k:k + cols * cols]
-            g = Image.new("RGB", (cols * cell, -(-len(chunk) // cols) * cell), "white")
-            d = ImageDraw.Draw(g)
-            for i, (x0, y0, x1, y1) in enumerate(chunk):
-                px, py = (x1 - x0) * 0.1, (y1 - y0) * 0.1
-                cr = img.crop((x0 - px, y0 - py, x1 + px, y1 + py))
-                s = (cell - 2) / max(cr.size)  # ampliar también los pequeños: diminutos en su celda, el VLM adivina
-                cr = cr.resize((round(cr.width * s) or 1, round(cr.height * s) or 1))
-                x, y = i % cols * cell, i // cols * cell
-                g.paste(cr, (x + (cell - cr.width) // 2, y + (cell - cr.height) // 2))
-                d.rectangle((x, y, x + 34, y + 26), fill="black")
-                d.text((x + 4, y + 2), str(i + 1), fill="yellow", font_size=22)
-                d.rectangle((x, y, x + cell - 1, y + cell - 1), outline="gray")
-            ans = ask_vlm([g], GRID.format(len(chunk), EQUIPMENT[c]), num_predict=80)
-            yes = {int(n) for n in re.findall(r"\d+", ans)}
-            kept += [(c, b) for i, b in enumerate(chunk) if i + 1 in yes]
+    kept = [(c, b) for c, b, s in items if s >= SURE]
+    for c in sorted({c for c, _, s in items if s < SURE}):
+        # ponytail: una sola rejilla por clase con las 16 cajas de más puntuación; el resto de un rack lleno se pierde
+        chunk = [b for cc, b, s in sorted(items, key=lambda x: -x[2])
+                 if cc == c and s < SURE and min(b[2] - b[0], b[3] - b[1]) >= 16][:cols * cols]
+        if not chunk:
+            continue
+        g = Image.new("RGB", (cols * cell, -(-len(chunk) // cols) * cell), "white")
+        d = ImageDraw.Draw(g)
+        for i, (x0, y0, x1, y1) in enumerate(chunk):
+            px, py = (x1 - x0) * 0.1, (y1 - y0) * 0.1
+            cr = img.crop((x0 - px, y0 - py, x1 + px, y1 + py))
+            s = (cell - 2) / max(cr.size)  # ampliar también los pequeños: diminutos en su celda, el VLM adivina
+            cr = cr.resize((round(cr.width * s) or 1, round(cr.height * s) or 1))
+            x, y = i % cols * cell, i // cols * cell
+            g.paste(cr, (x + (cell - cr.width) // 2, y + (cell - cr.height) // 2))
+            d.rectangle((x, y, x + 34, y + 26), fill="black")
+            d.text((x + 4, y + 2), str(i + 1), fill="yellow", font_size=22)
+            d.rectangle((x, y, x + cell - 1, y + cell - 1), outline="gray")
+        yes = {int(n) for n in re.findall(r"\d+", ask_vlm([g], GRID.format(len(chunk), EQUIPMENT[c]), num_predict=80))}
+        kept += [(c, b) for i, b in enumerate(chunk) if i + 1 in yes]
     return kept
 
 
@@ -143,7 +147,8 @@ def label_video(path, movement, boxes, limit=None):
     has_pose = (~np.isnan(wins[:, :, 23, 0])).mean(1) >= 0.5  # misma regla que train.py y poseFeatures
     mov = np.array([motion(x) if p else 0.0 for x, p in zip(wins, has_pose)])
     top = sorted(np.argsort(-mov)[:8])
-    shows = parse_choice(ask_vlm([mids[i] for i in top], VERIFY.format(movement)), ["yes", "no"]) == "yes"
+    ask = MERGE.get(movement) or movement  # un power clean es un clean: no pedirle al VLM la variante exacta
+    shows = parse_choice(ask_vlm([mids[i] for i in top], VERIFY.format(ask)), ["yes", "no"]) == "yes"
     # si el VLM no ve el movimiento, el vídeo no aporta etiquetas (ni siquiera "other": sería otro ejercicio)
     labels = ["" if not (shows and p) else movement if m >= MIN_MOTION else "other" for p, m in zip(has_pose, mov)]
     near = [min(frames, key=lambda fr: abs(fr["k"] - i * WIN - WIN // 2)) for i in range(n)]  # frame etiquetado más cercano
@@ -194,14 +199,19 @@ if __name__ == "__main__":
                     "--download-archive", str(D / "archive.txt"), "--ignore-errors", "-a", "-"],
                    input="\n".join(url for _, url in rows), text=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  # los que fallen se cuentan abajo
+    sources = [(m, next((D / "videos").glob(url.split("v=")[-1] + ".*"), None)) for m, url in rows]  # None: YouTube ya no lo sirve
+    for path in sorted((D / "box").glob("*/*")):
+        if path.parent.name != "prueba" and path.suffix.lower() in (".mp4", ".mov", ".m4v"):
+            if path.parent.name not in MOVEMENTS:
+                sys.exit(f"{path.parent}: la carpeta tiene que llamarse como un movimiento de wod.MOVEMENTS")
+            sources.append((path.parent.name, path))
     todo = []
-    for movement, url in rows:
-        path = next((D / "videos").glob(url.split("v=")[-1] + ".*"), None)  # None: YouTube ya no lo sirve
+    for movement, path in sources:
         if path and (limit or not (D / "labels" / f"{path.stem}.json").exists()):
             cap = cv2.VideoCapture(str(path))
             todo.append((movement, path, cap.get(cv2.CAP_PROP_FRAME_COUNT) / (cap.get(cv2.CAP_PROP_FPS) or 30)))
-    print(f"{len(rows)} vídeos en la lista, {sum(1 for _, u in rows if not any((D / 'videos').glob(u.split('v=')[-1] + '.*')))} "
-          f"no se pueden descargar, {len(todo)} por etiquetar", flush=True)
+    print(f"{len(sources)} vídeos, {sum(p is None for _, p in sources)} no se pueden descargar, "
+          f"{len(todo)} por etiquetar", flush=True)
     todo = todo[:1] if limit else todo
     boxes = sam3()
     total, done, t0 = sum(s for *_, s in todo), 0.0, time.time()

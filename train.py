@@ -12,7 +12,7 @@ import numpy as np
 from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import StandardScaler
 
-from wod import EQUIPMENT, WIN, mlp_json, pose_features
+from wod import EQUIPMENT, MERGE, WIN, mlp_json, pose_features
 
 OUT = Path("web/models")
 
@@ -36,6 +36,7 @@ def movement():
     for f in sorted(Path("data/windows").glob("*.npz")):
         d = np.load(f)
         for i, lab in enumerate(d["labels"]):
+            lab = MERGE.get(lab, lab)
             kp = d["kp"][i * WIN:(i + 1) * WIN]
             if lab and (~np.isnan(kp[:, 23, 0])).mean() >= 0.5:  # misma regla que poseFeatures en JS
                 X.append(pose_features(kp, d["equip"][i]))

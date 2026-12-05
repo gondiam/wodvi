@@ -8,18 +8,21 @@ EQUIPMENT = [
     "barbell", "weight plate", "kettlebell", "dumbbell", "medicine ball", "rowing machine", "ski erg",
     "air bike", "sled", "plyo box", "gymnastic rings", "pull-up bar", "sandbag", "jump rope", "climbing rope",
 ]
-MOVEMENTS = [
+MOVEMENTS = [  # también son los nombres de las carpetas de data/box/ (ver docs/grabaciones.md)
     # halterofilia
-    "snatch", "power snatch", "clean", "power clean", "jerk", "clean and jerk", "deadlift", "back squat",
-    "front squat", "overhead squat", "thruster", "push press", "strict press",
+    "snatch", "clean", "jerk", "deadlift", "back squat", "front squat", "overhead squat", "thruster", "push press",
+    "strict press",
     # gimnásticos
-    "pull-up", "chest-to-bar", "toes-to-bar", "bar muscle-up", "ring muscle-up", "handstand push-up",
-    "handstand walk", "ring dip", "rope climb", "pistol", "double-under", "burpee", "box jump",
+    "pull-up", "toes-to-bar", "bar muscle-up", "ring muscle-up", "handstand push-up", "handstand walk", "ring dip",
+    "rope climb", "pistol", "double-under", "burpee", "box jump",
     # hyrox y monoestructurales
-    "run", "row", "ski", "bike", "sled push", "sled pull", "burpee broad jump", "farmers carry", "sandbag lunge",
+    "row", "ski", "bike", "sled push", "sled pull", "burpee broad jump", "farmers carry", "sandbag lunge",
     "wall ball", "kettlebell swing", "dumbbell snatch",
     "other",
 ]
+# Con 2-5 vídeos por movimiento el clasificador no separa variantes casi iguales; "" = no se entrena con él.
+# "clean and jerk" ya sale como clean y luego jerk en ventanas de 2 s, y corriendo el atleta se sale del plano.
+MERGE = {"power snatch": "snatch", "power clean": "clean", "chest-to-bar": "pull-up", "clean and jerk": "", "run": ""}
 VLM = "qwen3-vl:8b-instruct"  # la variante base razona aunque se le pida que no, y a veces no llega a responder
 POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
             "pose_landmarker_full/float16/latest/pose_landmarker_full.task")
