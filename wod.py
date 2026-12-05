@@ -26,7 +26,7 @@ POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
 POSE_FPS, WIN = 10, 20  # ventana de 2 s a 10 fps; web/analysis.js usa los mismos valores
 
 
-def ask_vlm(images, prompt):
+def ask_vlm(images, prompt, num_predict=10):
     import ollama
     jpgs = []
     for im in images:
@@ -34,7 +34,7 @@ def ask_vlm(images, prompt):
         im.convert("RGB").save(b, "JPEG", quality=85)
         jpgs.append(b.getvalue())
     r = ollama.chat(model=VLM, messages=[{"role": "user", "content": prompt, "images": jpgs}],
-                    options={"temperature": 0, "num_ctx": 16384, "num_predict": 10})  # por defecto reserva 128k y ocupa 25 GB
+                    options={"temperature": 0, "num_ctx": 16384, "num_predict": num_predict})  # por defecto reserva 128k y ocupa 25 GB
     return r["message"]["content"]
 
 
