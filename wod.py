@@ -20,7 +20,7 @@ MOVEMENTS = [
     "wall ball", "kettlebell swing", "dumbbell snatch",
     "other",
 ]
-VLM = "qwen3-vl:8b"
+VLM = "qwen3-vl:8b-instruct"  # la variante base razona aunque se le pida que no, y a veces no llega a responder
 POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
             "pose_landmarker_full/float16/latest/pose_landmarker_full.task")
 POSE_FPS, WIN = 10, 20  # ventana de 2 s a 10 fps; web/analysis.js usa los mismos valores
@@ -34,7 +34,7 @@ def ask_vlm(images, prompt):
         im.convert("RGB").save(b, "JPEG", quality=85)
         jpgs.append(b.getvalue())
     r = ollama.chat(model=VLM, messages=[{"role": "user", "content": prompt, "images": jpgs}],
-                    options={"temperature": 0})
+                    options={"temperature": 0, "num_ctx": 16384, "num_predict": 10})  # por defecto reserva 128k y ocupa 25 GB
     return r["message"]["content"]
 
 

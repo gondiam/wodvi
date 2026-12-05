@@ -11,7 +11,7 @@ vídeo ─► pose (MediaPipe) ────────────────�
                                                   └─► tabla + reporte redactado por Gemma 3 1B (WebLLM)
 ```
 
-Los modelos se entrenan una vez en un Mac y nadie etiqueta nada a mano. SAM 3 propone cajas de material a partir de texto ("kettlebell", "sled"…), Qwen3-VL corriendo en local con Ollama descarta las cajas malas y pone nombre al movimiento de cada ventana de 2 s, y con eso se entrenan RF-DETR Nano y un MLP pequeño sobre la pose.
+Los modelos se entrenan una vez en un Mac y nadie etiqueta nada a mano. SAM 3 propone cajas de material a partir de texto ("kettlebell", "sled"…), Qwen3-VL corriendo en local con Ollama descarta las cajas malas y confirma que cada vídeo muestra el movimiento por el que se buscó (los tramos en que el atleta está quieto quedan como `other`), y con eso se entrenan RF-DETR Nano y un MLP pequeño sobre la pose.
 
 La técnica no la juzga una IA sino reglas sobre los ángulos de la pose, agrupadas por familia de movimiento. En sentadillas mira si la cadera baja de la rodilla, en movimientos por encima de la cabeza el bloqueo de codos, en peso muerto, cargadas y swings la extensión de cadera, y en dominadas si la barbilla supera las manos y si los brazos se estiran abajo. Los umbrales están en `THRESH` de `web/analysis.js` y se calibran con vídeos reales. El LLM solo redacta a partir de esos números.
 
@@ -23,7 +23,7 @@ Para que el análisis sea fiable hay que grabar de lado, con el cuerpo entero en
 
 ## Entrenar los modelos (Mac)
 
-Antes hay que aceptar la licencia de `facebook/sam3` en Hugging Face e iniciar sesión con `hf auth login`, descargar el VLM juez con `ollama pull qwen3-vl:8b` y poner en `data/urls.txt` las URLs de los vídeos de entrenamiento, una por línea.
+Antes hay que aceptar la licencia de `facebook/sam3` en Hugging Face e iniciar sesión con `hf auth login`, descargar el VLM juez con `ollama pull qwen3-vl:8b-instruct` y poner en `data/videos.tsv` los vídeos de entrenamiento, una línea por vídeo con el movimiento y la URL separados por un tabulador.
 
 ```sh
 uv sync
