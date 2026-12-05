@@ -1,0 +1,14 @@
+{
+  "name": "WodVi",
+  "short_name": "WodVi",
+  "description": "Graba tu serie de CrossFit y recibe un análisis de reps, técnica y fatiga hecho en el propio móvil.",
+  "lang": "es",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#111111",
+  "theme_color": "#111111",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
