@@ -38,7 +38,7 @@ SAM 3 se prueba primero en la GPU del Mac. Si no funciona o va muy lento, `label
 
 ## Probar y publicar
 
-En el Mac basta con `cd web && python3 -m http.server` y abrir `http://localhost:8000` en Chrome. En el móvil hace falta HTTPS, así que `web/` se publica en un hosting estático. El detector pesa unos 108 MB, más que el límite por archivo de Cloudflare Pages (25 MiB) y GitHub (100 MB), por lo que conviene alojar el `.onnx` aparte, por ejemplo en Hugging Face, o reducirlo exportando con `quantization="int8"`.
+En el Mac basta con `cd web && python3 -m http.server` y abrir `http://localhost:8000` en Chrome. En el móvil hace falta HTTPS, así que `web/` se publica tal cual en GitHub Pages (en el plan gratuito el repo tiene que ser público). El detector se exporta cuantizado a int8 y pesa 34 MB, por debajo del límite de 100 MB por archivo de GitHub. La IA del reporte no se aloja aquí: WebLLM la descarga de Hugging Face.
 
 ## Límites conocidos
 

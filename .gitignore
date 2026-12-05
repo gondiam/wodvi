@@ -1,7 +1,6 @@
 data/
 out/
 *.pth
-web/models/
 .venv/
 __pycache__/
 

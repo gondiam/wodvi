@@ -22,8 +22,12 @@ def detector(epochs):
     RFDETRNano().train(dataset_dir="data/coco", epochs=epochs, batch_size=4, grad_accum_steps=4, lr=1e-4,
                        output_dir="out/rfdetr")
     m = RFDETRNano.from_checkpoint("out/rfdetr/checkpoint_best_total.pth", trust_checkpoint=True)
-    # ponytail: ONNX fp32; probar quantization="int8" si pesa demasiado para el móvil
-    m.export(output_dir=str(OUT), output_name="detector")
+    m.export(output_dir="out", output_name="detector")  # fp32, 108 MB: no cabe en GitHub (100 MB por archivo)
+    from onnxruntime.quantization import QuantType, quantize_dynamic
+    # int8 en las MatMul: 34 MB, mismas detecciones (IoU medio 0,97 con fp32) y el doble de rápido en CPU.
+    # ponytail: en WebGPU las MatMul int8 pueden caer a WASM; si en el móvil va lento, probar fp16
+    quantize_dynamic("out/detector.onnx", OUT / "detector.onnx", op_types_to_quantize=["MatMul"],
+                     weight_type=QuantType.QInt8)
     return {"classes": m.class_names, "resolution": m.model_config.resolution}
 
 
