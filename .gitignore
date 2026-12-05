@@ -4,3 +4,6 @@ out/
 web/models/
 .venv/
 __pycache__/
+
+# listas de URLs de vídeos de terceros: no se publican
+docs/listado_de_urls_de_entrenamiento_para_wodvi.md
