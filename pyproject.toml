@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Entrena los modelos de WodVi: etiquetado con SAM 3 + juez VLM, RF-DETR Nano y clasificador de movimiento"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "rfdetr[onnx]",
+    "rfdetr[onnx,train]",
     "transformers",
     "torch",
     "supervision",
