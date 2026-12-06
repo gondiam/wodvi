@@ -13,7 +13,7 @@ No hace falta grabarlo todo de golpe. Cualquier parte ayuda, y lo que más se no
 - Entre 5 y 10 repeticiones. En los cíclicos (remo, ski, bike, comba, trineo, carry) de 30 a 60 s.
 - Empieza a grabar 2–3 s antes de la primera rep y para 2–3 s después. Esos segundos quieto también sirven.
 - Mejor varias personas y pesos distintos. Dos clips de dos personas valen más que dos de la misma.
-- Pide permiso a quien salga. Los vídeos nunca entran en el repo, porque `data/` está en `.gitignore`.
+- Pide permiso a quien salga. Los vídeos nunca entran en el repo, porque `data/` está en `.gitignore`, pero si entrenas en Kaggle algunos frames se suben a un dataset privado tuyo: cuéntales también eso.
 
 ## Dónde dejarlos
 
@@ -29,7 +29,7 @@ data/box/
 
 Las variantes van a la carpeta del movimiento base: power snatch en `snatch`, power clean y hang clean en `clean`, chest-to-bar y las dominadas kipping o butterfly en `pull-up`, y split jerk o push jerk en `jerk`. El clean and jerk grábalo como dos clips separados (`clean` y `jerk`), porque si no, la app no sabe qué parte es cada uno.
 
-Después basta con `uv run python label.py` (solo etiqueta lo nuevo) y `uv run python train.py`.
+Después basta con `uv run python label.py` (solo etiqueta lo nuevo) y `kaggle/train.sh`, o `uv run python train.py` para entrenar en el Mac.
 
 ## Prioridad 1: lo que YouTube no cubre bien (3 clips de cada)
 

@@ -2,6 +2,7 @@
 
     uv run python train.py      # entrenamiento completo
     uv run python train.py 1    # 1 época, para comprobar que arranca
+    uv run python train.py 0    # sin entrenar el detector: exporta out/rfdetr/, p. ej. el que deja kaggle/train.sh
 """
 import json
 import sys
@@ -19,8 +20,9 @@ OUT = Path("web/models")
 
 def detector(epochs):
     from rfdetr import RFDETRNano  # Nano por velocidad en el móvil; RFDETRSmall si se queda corto
-    RFDETRNano().train(dataset_dir="data/coco", epochs=epochs, batch_size=4, grad_accum_steps=4, lr=1e-4,
-                       output_dir="out/rfdetr")
+    if epochs:  # mismos hiperparámetros en kaggle/run.py
+        RFDETRNano().train(dataset_dir="data/coco", epochs=epochs, batch_size=4, grad_accum_steps=4, lr=1e-4,
+                           output_dir="out/rfdetr")
     m = RFDETRNano.from_checkpoint("out/rfdetr/checkpoint_best_total.pth", trust_checkpoint=True)
     m.export(output_dir="out", output_name="detector")  # fp32, 108 MB: no cabe en GitHub (100 MB por archivo)
     from onnxruntime.quantization import QuantType, quantize_dynamic

@@ -21,7 +21,7 @@ Hace falta un móvil con navegador reciente. Con WebGPU y `shader-f16` (Safari e
 
 Para que el análisis sea fiable hay que grabar de lado, con el cuerpo entero en el plano, el móvil apoyado y una sola persona en el vídeo.
 
-## Entrenar los modelos (Mac)
+## Entrenar los modelos
 
 Antes hay que aceptar la licencia de `facebook/sam3` en Hugging Face e iniciar sesión con `hf auth login`, descargar el VLM juez con `ollama pull qwen3-vl:8b-instruct` y poner en `data/videos.tsv` los vídeos de entrenamiento, una línea por vídeo con el movimiento y la URL separados por un tabulador.
 
@@ -31,10 +31,11 @@ uv run python test_parity.py   # el check del repo
 uv run python label.py 20      # prueba: 20 frames, revisar out/preview/
 uv run python label.py         # etiquetado completo; se puede cortar y reanudar
 uv run python train.py 1       # 1 época para ver que arranca
-uv run python train.py         # entrenamiento completo, deja todo en web/models/
+uv run python train.py         # entrenamiento completo en el Mac (~4–5 h), deja todo en web/models/
+kaggle/train.sh                # o el detector en una T4 de Kaggle (~1 h más la cola) y el resto en el Mac
 ```
 
-SAM 3 se prueba primero en la GPU del Mac. Si no funciona o va muy lento, `label.py` corre tal cual en una T4 de Kaggle. El juez hace una llamada por caja, así que el etiquetado completo tarda horas.
+El etiquetado se hace en el Mac, con SAM 3 en la GPU y el juez en Ollama, y con unos 140 vídeos tarda unas 7 h. El detector entrena unas 5 veces más rápido en Kaggle: `kaggle/train.sh` sube `data/coco` a un dataset privado, entrena allí con la cuota gratuita (30 h de GPU a la semana), baja el modelo y lo exporta en el Mac. Los frames de los vídeos del box también se suben, así que hace falta el permiso de quien salga en ellos.
 
 ## Probar y publicar
 
