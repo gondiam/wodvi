@@ -11,6 +11,7 @@ de más movimiento, que de verdad lo muestra; las ventanas de 2 s en que el atle
 """
 import json
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -175,17 +176,22 @@ def build_coco():
     vids = sorted(p.stem for p in (D / "labels").glob("*.json"))
     if len(vids) < 3:
         sys.exit("Hacen falta al menos 3 vídeos etiquetados (train, valid y test se reparten por vídeo).")
+    shutil.rmtree(D / "coco", ignore_errors=True)  # al añadir vídeos, algunos cambian de split
     for split in ("train", "valid", "test"):
         imgs, ann = [], {}
+        d = D / "coco" / split
+        d.mkdir(parents=True)
         for i, vid in enumerate(vids):
             # split por vídeo: frames casi iguales nunca caen a la vez en train y valid
             if {0: "valid", 1: "test"}.get(i % 10, "train") != split:
                 continue
             for fr in json.loads((D / "labels" / f"{vid}.json").read_text()):
+                # los frames de todos los vídeos se llaman igual (000010.jpg…) y supervision exige nombres únicos
+                f = str(d / f"{vid}_{Path(fr['file']).name}")
+                shutil.copyfile(fr["file"], f)
                 b = np.array([x[1:] for x in fr["boxes"]], float).reshape(-1, 4)
-                ann[fr["file"]] = sv.Detections(xyxy=b, class_id=np.array([x[0] for x in fr["boxes"]], int))
-                imgs.append(fr["file"])
-        d = D / "coco" / split
+                ann[f] = sv.Detections(xyxy=b, class_id=np.array([x[0] for x in fr["boxes"]], int))
+                imgs.append(f)
         sv.DetectionDataset(classes=EQUIPMENT, images=imgs, annotations=ann).as_coco(
             images_directory_path=str(d), annotations_path=str(d / "_annotations.coco.json"))
 
