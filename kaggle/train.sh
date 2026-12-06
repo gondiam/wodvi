@@ -11,12 +11,16 @@ cd "$(dirname "$0")/.."
 
 printf '{"title": "wodvi-coco", "id": "%s/wodvi-coco", "licenses": [{"name": "unknown"}]}\n' "$user" \
   > data/coco/dataset-metadata.json
+date +%s > data/coco/version.txt
 if kg datasets status "$user/wodvi-coco" > /dev/null 2>&1; then
   kg datasets version -p data/coco -r zip -d -m "$(date '+%F %R')"
 else
   kg datasets create -p data/coco -r zip
 fi
-until kg datasets status "$user/wodvi-coco" 2>/dev/null | grep -q ready; do sleep 30; done
+# un kernel lanzado mientras Kaggle procesa la versión nueva arranca sin dataset: esperar a que la sirva
+tmp=$(mktemp -d)
+until kg datasets download "$user/wodvi-coco" -f version.txt -p "$tmp" -o -q > /dev/null 2>&1 &&
+  cmp -s "$tmp/version.txt" data/coco/version.txt; do sleep 30; done
 
 dir=$(mktemp -d)
 sed "s/^EPOCHS = .*/EPOCHS = ${1:-50}/" kaggle/run.py > "$dir/run.py"

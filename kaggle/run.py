@@ -11,7 +11,7 @@ subprocess.run([sys.executable, "-m", "pip", "install", "-q", "rfdetr[train]==1.
 from rfdetr import RFDETRNano  # noqa: E402
 
 ann = glob.glob("/kaggle/input/**/train/_annotations.coco.json", recursive=True)
-assert ann, "No encuentro el dataset wodvi-coco en /kaggle/input"
+assert ann, f"No encuentro el dataset wodvi-coco en /kaggle/input: {glob.glob('/kaggle/input/**', recursive=True)[:20]}"
 # /kaggle/input es de solo lectura y todo lo que quede en /kaggle/working se guarda como salida: el dataset va a /tmp
 shutil.copytree(ann[0].rsplit("/train/", 1)[0], "/tmp/coco")
 RFDETRNano().train(dataset_dir="/tmp/coco", epochs=EPOCHS, batch_size=4, grad_accum_steps=4, lr=1e-4,
