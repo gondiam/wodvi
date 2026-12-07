@@ -8,18 +8,20 @@ Graba tu serie de CrossFit con el móvil y WodVi te dice qué ejercicio has hech
 vídeo ─► pose (MediaPipe) ──────────────────┐
       └► material (RF-DETR Nano en ONNX) ───┼─► movimiento cada 2 s (MLP sobre la pose y el material)
                                             └─► reps, técnica, fatiga y trayectoria de barra (reglas)
-                                                  └─► tabla + reporte redactado por Gemma 3 1B (WebLLM)
+                                                  └─► vista de análisis + reporte con frases fijas
 ```
 
 Los modelos se entrenan una vez en un Mac y nadie etiqueta nada a mano. SAM 3 propone cajas de material a partir de texto ("kettlebell", "sled"…), Qwen3-VL corriendo en local con Ollama descarta las cajas malas y confirma que cada vídeo muestra el movimiento por el que se buscó (los tramos en que el atleta está quieto quedan como `other`), y con eso se entrenan RF-DETR Nano y un MLP pequeño sobre la pose.
 
-La técnica no la juzga una IA sino reglas sobre los ángulos de la pose, agrupadas por familia de movimiento. En sentadillas mira si la cadera baja de la rodilla, en movimientos por encima de la cabeza el bloqueo de codos, en peso muerto, cargadas y swings la extensión de cadera, y en dominadas si la barbilla supera las manos y si los brazos se estiran abajo. Los umbrales están en `THRESH` de `web/analysis.js` y se calibran con vídeos reales. El LLM solo redacta a partir de esos números.
+La técnica no la juzga una IA sino reglas sobre los ángulos de la pose, agrupadas por familia de movimiento. En sentadillas mira si la cadera baja de la rodilla, en movimientos por encima de la cabeza el bloqueo de codos, en peso muerto, cargadas y swings la extensión de cadera, y en dominadas si la barbilla supera las manos y si los brazos se estiran abajo. Los umbrales están en `THRESH` de `web/analysis.js` y se calibran con vídeos reales. El reporte se escribe con frases fijas a partir de esos números, sin IA, así no inventa nada: Gemma 3 1B, que lo redactaba antes, se repetía en bucle e inventaba cifras.
 
 ## Usar la app
 
-Hace falta un móvil con navegador reciente. Con WebGPU y `shader-f16` (Safari en iOS 26 o Chrome actual en Android) el detector va rápido y sale el reporte redactado; sin eso funciona igual, más lento y solo con la tabla. La primera vez se descargan los modelos (unos 0,8 GB contando la IA del reporte, que pide permiso antes), y a partir de ahí WodVi funciona sin cobertura.
+Hace falta un móvil con navegador reciente. Con WebGPU y `shader-f16` (Safari en iOS 26 o Chrome actual en Android) el detector va rápido; sin eso funciona igual, más lento. La primera vez se descargan los modelos (unos 100 MB), y a partir de ahí WodVi funciona sin cobertura.
 
 Para que el análisis sea fiable hay que grabar de lado, con el cuerpo entero en el plano, el móvil apoyado y una sola persona en el vídeo.
+
+Antes de grabar se elige el ejercicio. Hay una opción para que lo detecte solo, pero en vídeos que no ha visto acierta el 53 % de las ventanas, poco más que el 40 % que se saca diciendo siempre "quieto", así que es experimental hasta que haya más vídeos de entrenamiento (`train.py` imprime esa cifra). Tras el análisis se ve el vídeo con el esqueleto y la trayectoria encima, la velocidad vertical sincronizada con el vídeo y una tabla por rep con el ritmo, la velocidad media de subida y la técnica; tocar una rep o la gráfica lleva a ese momento. La velocidad sale en m/s a partir del diámetro del disco (45 cm) y, si no hay disco, del torso, y entonces es aproximada.
 
 ## Entrenar los modelos
 
@@ -39,7 +41,7 @@ El etiquetado se hace en el Mac, con SAM 3 en la GPU y el juez en Ollama, y con 
 
 ## Probar y publicar
 
-En el Mac basta con `cd web && python3 -m http.server` y abrir `http://localhost:8000` en Chrome. En el móvil hace falta HTTPS, así que `web/` se publica tal cual en GitHub Pages (en el plan gratuito el repo tiene que ser público). El detector se exporta cuantizado a int8 y pesa 34 MB, por debajo del límite de 100 MB por archivo de GitHub. La IA del reporte no se aloja aquí: WebLLM la descarga de Hugging Face.
+En el Mac basta con `cd web && python3 -m http.server` y abrir `http://localhost:8000` en Chrome. En el móvil hace falta HTTPS, así que `web/` se publica tal cual en GitHub Pages (en el plan gratuito el repo tiene que ser público). El detector se exporta en fp16 y pesa 61 MB, por debajo del límite de 100 MB por archivo de GitHub.
 
 ## Límites conocidos
 
@@ -47,4 +49,4 @@ Analiza una sola persona por vídeo. La trayectoria de barra sale del detector a
 
 ## Datos y licencias
 
-El repo no contiene vídeos ni frames: los de YouTube no se pueden redistribuir y en los de un box sale gente. SAM 3 se usa bajo la SAM License de Meta, RF-DETR, MediaPipe y Qwen3-VL bajo Apache 2.0, y Gemma 3 bajo los Gemma Terms of Use.
+El repo no contiene vídeos ni frames: los de YouTube no se pueden redistribuir y en los de un box sale gente. SAM 3 se usa bajo la SAM License de Meta, RF-DETR, MediaPipe y Qwen3-VL bajo Apache 2.0.

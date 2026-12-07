@@ -93,8 +93,32 @@ export const MOVES = {
   'dumbbell snatch': L,
 };
 const CYCLIC = new Set(['run', 'row', 'ski', 'bike', 'sled push', 'sled pull', 'farmers carry', 'handstand walk', 'rope climb']);
-const BAR = new Set(['snatch', 'power snatch', 'clean', 'power clean', 'jerk', 'clean and jerk', 'deadlift', 'back squat',
+export const BAR = new Set(['snatch', 'power snatch', 'clean', 'power clean', 'jerk', 'clean and jerk', 'deadlift', 'back squat',
   'front squat', 'overhead squat', 'thruster', 'push press', 'strict press']);
+
+// Punto que sigue el vídeo: el disco si el detector lo ve, si no la parte del cuerpo con la que se cuentan las reps.
+const POINT = { hip: [23, 24], wrist: [15, 16], shoulder: [11, 12], nose: [0, 0], ankle: [27, 28], hipX: [23, 24], knee: [25, 25] };
+const POINT_NAME = { hip: 'la cadera', wrist: 'las muñecas', shoulder: 'los hombros', nose: 'la cabeza', ankle: 'los pies', hipX: 'la cadera', knee: 'la rodilla' };
+const PLATE_M = 0.45, TORSO_M = 0.5; // disco olímpico de 45 cm; ponytail: torso adulto ~0,5 m, la velocidad sin disco es aproximada
+
+// Trayectoria y velocidad vertical en m/s (+ hacia arriba), por diferencia central sobre ~0,4 s.
+export function track(kp, plates, move) {
+  // el disco solo si sale en al menos la mitad de los frames del detector (5 fps): sueltos suelen ser mancuernas
+  const sig = MOVES[move]?.[0] ?? 'hip', disc = BAR.has(move) && plates.length >= Math.max(10, kp.length / 4);
+  const pts = disc ? plates.map(({ i, x, y }) => ({ i, x, y }))
+    : kp.flatMap((f, i) => f ? [{ i, x: mid(f, ...POINT[sig])[0], y: mid(f, ...POINT[sig])[1] }] : []);
+  const valid = kp.filter(Boolean);
+  const mpp = disc ? PLATE_M / median(plates.map(p => p.d)) : valid.length ? TORSO_M / median(valid.map(torso)) : 0;
+  const s = disc ? 1 : 2; // el disco va a 5 fps y la pose a 10: los dos vecinos quedan a ~0,2 s
+  return {
+    source: disc ? 'el disco' : POINT_NAME[sig],
+    pts: pts.map((p, k) => {
+      const a = pts[k - s], b = pts[k + s];
+      const v = a && b && b.i - a.i <= 3 * s * (disc ? 2 : 1) ? (a.y - b.y) * mpp / ((b.i - a.i) / POSE_FPS) : null;
+      return { t: p.i / POSE_FPS, x: p.x, y: p.y, v };
+    }),
+  };
+}
 
 export function segments(labels) {
   // ponytail: voto de 3 ventanas para que una ventana suelta no parta un bloque
@@ -111,55 +135,82 @@ export function segments(labels) {
 const r1 = x => x == null || Number.isNaN(x) ? null : Math.round(x * 10) / 10;
 const thirds = a => a.length >= 6 ? [r1(mean(a.slice(0, a.length / 3 | 0))), r1(mean(a.slice(-(a.length / 3 | 0))))] : null;
 
-// kp: un frame por 1/POSE_FPS s (null si no hay pose). labels: movimiento por ventana. plates: [{i, x, d}] del detector.
-export function analyze(kp, labels, plates) {
+// kp: un frame por 1/POSE_FPS s (null si no hay pose). labels: movimiento por ventana.
+export function analyze(kp, labels) {
   return segments(labels).flatMap(({ move, from, to }) => {
     const i0 = from * WIN, fr = kp.slice(i0, to * WIN), valid = fr.filter(Boolean);
     if (valid.length < fr.length / 2) return [];
     const sc = median(valid.map(torso)), [sig, checks] = MOVES[move];
     const reps = countReps(fr.map(f => f && SIG[sig](f) / sc)).map(({ bottom, top }) => ({
-      t: (i0 + top) / POSE_FPS,
+      t: (i0 + top) / POSE_FPS, abajo: (i0 + bottom) / POSE_FPS,
       checks: Object.fromEntries(checks.map(c => {
         const [phase, fn] = CHECKS[c], v = fn(fr[phase === 'top' ? top : bottom], sc);
         return [c, { value: r1(v), ok: v >= THRESH[c] }];
       })),
     }));
     const secs = reps.slice(1).map((r, i) => r.t - reps[i].t);
-    const block = { movimiento: move, desde_s: from * WIN / POSE_FPS, hasta_s: to * WIN / POSE_FPS };
+    const block = { movimiento: move, desde_s: from * WIN / POSE_FPS, hasta_s: to * WIN / POSE_FPS, reps_detalle: reps };
     if (CYCLIC.has(move)) block.ciclos_por_min = r1(reps.length / ((to - from) * WIN / POSE_FPS / 60));
     else block.reps = reps.length;
     block.s_por_rep = secs.length ? r1(mean(secs)) : null;
-    block.tecnica = Object.fromEntries(checks.map(c => [CHECK_NAMES[c], {
-      ok: reps.filter(r => r.checks[c].ok).length, de: reps.length,
-      fallan_reps: reps.flatMap((r, k) => r.checks[c].ok ? [] : [k + 1]),
-    }]));
-    block.fatiga_primer_vs_ultimo_tercio = reps.length >= 6 ? {
-      'Segundos por rep': thirds(secs),
-      ...Object.fromEntries(checks.map(c => [CHECK_NAMES[c], thirds(reps.map(r => r.checks[c].value))])),
-    } : null;
-    const p = plates.filter(q => q.i >= i0 && q.i < to * WIN);
-    if (BAR.has(move) && p.length >= 3) {
-      const xs = p.map(q => q.x);
-      block.barra_desvio_horizontal_en_discos = r1((Math.max(...xs) - Math.min(...xs)) / median(p.map(q => q.d)));
-    }
     return [block];
   });
 }
 
 const mmss = s => `${s / 60 | 0}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 const n = x => String(x).replace('.', ',');
-export function reportTemplate(blocks) {
-  if (!blocks.length) return 'No he reconocido ningún ejercicio. Prueba a grabar de lado y con el cuerpo entero.';
-  return blocks.map(b => {
-    const lines = [`${b.movimiento} · ${mmss(b.desde_s)}–${mmss(b.hasta_s)}`];
-    lines.push(b.reps != null ? `  ${b.reps} reps${b.s_por_rep ? ` · ${n(b.s_por_rep)} s por rep` : ''}`
-      : `  ${n(b.ciclos_por_min)} ciclos por minuto`);
-    for (const [name, t] of Object.entries(b.tecnica))
-      lines.push(`  ${name}: ${t.ok}/${t.de} bien${t.fallan_reps.length ? ` (fallan ${t.fallan_reps.join(', ')})` : ''}`);
-    const f = b.fatiga_primer_vs_ultimo_tercio;
-    if (f) for (const [name, v] of Object.entries(f)) if (v) lines.push(`  Fatiga, ${name}: ${n(v[0])} → ${n(v[1])}`);
-    if (b.barra_desvio_horizontal_en_discos != null)
-      lines.push(`  La barra se desplaza ${n(b.barra_desvio_horizontal_en_discos)} diámetros de disco en horizontal`);
-    return lines.join('\n');
-  }).join('\n\n');
+const some = a => a.length <= 6 ? a.join(', ') : `${a.slice(0, 5).join(', ')} y ${a.length - 5} más`;
+const TIPS = {
+  depth: 'Baja hasta que la cadera quede por debajo de la rodilla. Si no llegas, quita peso o trabaja la movilidad de tobillo y cadera.',
+  lockout: 'Arriba, estira los codos del todo y aguanta un instante antes de bajar.',
+  hipExt: 'Acaba cada rep con la cadera abierta del todo: glúteos apretados y el cuerpo en línea.',
+  chinOver: 'Sube hasta que la barbilla pase por encima de la barra.',
+  fullHang: 'Abajo, estira los brazos del todo antes de empezar la siguiente.',
+  toesToBar: 'Lleva los pies hasta la barra: compacta el abdomen y aprovecha el balanceo.',
+};
+
+// Reporte para leer: frases fijas a partir de las cifras, así no inventa nada (Gemma 1B se repetía e inventaba).
+// Una sección por ejercicio, juntando sus tramos; las reps se numeran como en la tabla.
+// vUp: velocidad media de subida de cada rep, en el orden de la tabla. Devuelve [{ title, items: [[negrita, texto]] }].
+export function report(blocks, vUp = []) {
+  const all = blocks.flatMap(b => b.reps_detalle), R = r => `R${all.indexOf(r) + 1}`, tips = new Set(), out = [];
+  for (const [move, bs] of Map.groupBy(blocks, b => b.movimiento)) {
+    const reps = bs.flatMap(b => b.reps_detalle), items = [];
+    if (!reps.length) continue;
+    const dur = bs.reduce((s, b) => s + b.hasta_s - b.desde_s, 0);
+    const secs = bs.flatMap(b => b.reps_detalle.slice(1).map((r, k) => r.t - b.reps_detalle[k].t));
+    const unit = CYCLIC.has(move) ? 'ciclo' : 'rep', count = `${reps.length} ${unit}${reps.length === 1 ? '' : 's'}`;
+    items.push(CYCLIC.has(move) ? [count, `en ${mmss(dur)}, ${n(r1(reps.length / dur * 60))} por minuto.`]
+      : [count, `en ${mmss(dur)}${secs.length ? `, una cada ${n(r1(mean(secs)))} s` : ''}.`]);
+    const pace = thirds(secs);
+    if (pace) {
+      const p = Math.round((pace[1] / pace[0] - 1) * 100);
+      items.push(['Ritmo:', `${n(pace[0])} s por ${unit} al principio y ${n(pace[1])} s al final` +
+        (Math.abs(p) < 10 ? ', sin apenas cambio.' : ` (${Math.abs(p)} % más ${p > 0 ? 'lento' : 'rápido'}).`)]);
+      if (p >= 15) tips.add('Pierdes ritmo al final: parte la serie en bloques más cortos desde el principio, antes de que llegue la fatiga.');
+    }
+    const v = reps.map(r => vUp[all.indexOf(r)]).filter(x => x != null), k3 = v.length / 3 | 0;
+    if (v.length) {
+      const loss = k3 >= 2 ? Math.round((1 - mean(v.slice(-k3)) / mean(v.slice(0, k3))) * 100) : null;
+      items.push(['Velocidad de subida:', `${n(mean(v).toFixed(2))} m/s de media` + (loss == null ? '.'
+        : Math.abs(loss) < 10 ? ', se mantiene de principio a fin.' : `; ${loss > 0 ? 'cae' : 'sube'} un ${Math.abs(loss)} % del primer al último tercio.`)]);
+      if (loss >= 20) tips.add('La velocidad cae más de un 20 %: si entrenas fuerza o potencia, ese es buen momento para cortar la serie.');
+    }
+    for (const c of Object.keys(reps[0].checks)) {
+      const good = [], bad = [];
+      for (const r of reps) (r.checks[c].ok ? good : bad).push(R(r));
+      items.push([`${CHECK_NAMES[c]}:`, !bad.length ? `bien en ${reps.length === 1 ? 'la rep' : 'todas'}.`
+        : !good.length ? `falla en ${reps.length === 1 ? 'la rep' : 'todas'}.`
+        : good.length < bad.length ? `bien solo en ${good.length} de ${reps.length} (${some(good)}).`
+        : `bien en ${good.length} de ${reps.length}; falla en ${some(bad)}.`]);
+      if (bad.length > reps.length / 5) tips.add(TIPS[c]);
+      if (bad.length > reps.length / 2) tips.add('Si fallan casi todas, revisa el ángulo: las comprobaciones cuentan con que grabes de lado y con el cuerpo entero.');
+    }
+    out.push({ title: move[0].toUpperCase() + move.slice(1) + (bs.length === 1 ? ` · ${mmss(bs[0].desde_s)}–${mmss(bs[0].hasta_s)}` : ''), items });
+  }
+  if (!out.length) return [{ title: 'Sin ejercicio reconocido',
+    items: [['', 'Prueba a grabar de lado, con el cuerpo entero en el plano y el móvil apoyado.']] }];
+  const auto = out.length > 1 ? ['Si hiciste un solo ejercicio, elígelo antes de subir el vídeo: la detección automática todavía se equivoca a menudo.'] : [];
+  const todo = [...auto, ...tips];
+  return [...out, { title: 'Qué trabajar', items: (todo.length ? todo : ['Nada que corregir en lo que se puede medir en este vídeo.']).map(t => ['', t]) }];
 }

@@ -1,7 +1,7 @@
 // Lo ejecuta test_parity.py con un fixture generado en Python: node web/test.mjs <fixture.json>
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { analyze, countReps, mlp, poseFeatures, reportTemplate } from './analysis.js';
+import { analyze, countReps, mlp, poseFeatures, report, track } from './analysis.js';
 
 const fx = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const kp = fx.kp.map(f => (f[0][0] == null ? null : f));
@@ -22,8 +22,20 @@ const squat = Array.from({ length: 160 }, (_, i) => {
   f[11] = f[12] = [200, hipY - 100]; f[23] = f[24] = [200, hipY]; f[25] = f[26] = [230, 360];
   return f;
 });
-const [b] = analyze(squat, Array(8).fill('back squat'), []);
+const [b] = analyze(squat, Array(8).fill('back squat'));
 assert.equal(b.reps, 8);
-assert.deepEqual(b.tecnica['Profundidad (cadera bajo rodilla)'].fallan_reps, [8]);
-assert.ok(reportTemplate([b]).includes('8 reps'));
+const rp = report([b], Array(8).fill(0.5));
+assert.equal(rp[0].items[0][0], '8 reps');
+assert.ok(JSON.stringify(rp).includes('bien en 7 de 8; falla en R8.'));
+// Cadera que sube 10 px por frame con un torso de 100 px (0,5 m): 10 px × 0,005 m/px × 10 fps = 0,5 m/s hacia arriba.
+const up = Array.from({ length: 10 }, (_, i) => {
+  const f = Array.from({ length: 33 }, () => [200, 200]);
+  f[11] = f[12] = [200, 400 - 10 * i]; f[23] = f[24] = [200, 500 - 10 * i];
+  return f;
+});
+const { pts } = track(up, [], 'back squat');
+assert.ok(Math.abs(pts[5].v - 0.5) < 1e-9, `velocidad ${pts[5].v}`);
+assert.equal(pts[0].v, null, 'sin vecinos no hay velocidad');
+const few = [0, 4].map(i => ({ i, x: 0, y: 0, d: 100 }));
+assert.equal(track(up, few, 'back squat').source, 'la cadera', 'discos sueltos no cuentan como barra');
 console.log('web ok');

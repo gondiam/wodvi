@@ -1,5 +1,4 @@
 // Offline en el box: librerías y modelos desde caché; la app, de la red si hay y si no de caché.
-// Los pesos del LLM los cachea WebLLM por su cuenta (huggingface.co), aquí no se tocan.
 const CACHE = 'wodvi';
 const PINNED = ['cdn.jsdelivr.net', 'storage.googleapis.com']; // URLs con versión fija
 
@@ -8,7 +7,8 @@ const put = (req, res) => {
   return res;
 };
 const cacheFirst = req => caches.match(req).then(hit => hit || fetch(req).then(r => put(req, r)));
-const networkFirst = req => fetch(req).then(r => put(req, r)).catch(() => caches.match(req));
+// no-cache: pregunta siempre al servidor (304 si no cambió); sin él, el navegador puede dar una app.js vieja de su caché
+const networkFirst = req => fetch(req, { cache: 'no-cache' }).then(r => put(req, r)).catch(() => caches.match(req));
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));

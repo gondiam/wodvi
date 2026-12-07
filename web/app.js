@@ -1,37 +1,40 @@
-import { POSE_FPS, WIN, analyze, mlp, poseFeatures, reportTemplate } from './analysis.js';
+import { BAR, CHECK_NAMES, MOVES, POSE_FPS, WIN, analyze, mlp, poseFeatures, report, track } from './analysis.js';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/';
 const VISION = CDN + '@mediapipe/tasks-vision@1.3.0';
 const ORT = CDN + 'onnxruntime-web@1.31.1/dist/ort.webgpu.min.mjs';
-const WEBLLM = CDN + '@mlc-ai/web-llm@0.2.89/+esm';
 const POSE_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
-const LLM_MODEL = 'gemma3-1b-it-q4f16_1-MLC'; // ~0,7 GB; necesita WebGPU con shader-f16
 const DET_THRESHOLD = 0.5;
-const PROMPT = `Eres un entrenador de CrossFit. Abajo tienes en JSON el análisis automático de una grabación hecha con el móvil: \
-bloques de ejercicio, repeticiones, segundos por rep, comprobaciones técnicas (cuántas reps salen bien y cuáles fallan), \
-fatiga (primer tercio de reps frente al último) y, en halterofilia, cuánto se desplaza la barra en horizontal. \
-Escribe en español un reporte breve para el atleta con cuatro apartados: Resumen, Lo que salió bien, Fallos técnicos y Recomendaciones. \
-Usa solo los datos del JSON y no inventes cifras ni ejercicios. Si un dato es null o falta, di que no se pudo medir; \
-suele ser por el ángulo de cámara, lo ideal es grabar de lado y con el cuerpo entero.`;
+const HEAT = [[188, 55, 84], [243, 120, 25], [246, 215, 70]]; // inferno 0,5–0,9: el tramo oscuro no se ve sobre vídeo
+const SKELETON = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 
 const $ = id => document.getElementById(id);
 const say = t => { $('status').textContent = t; };
+const show = id => { for (const s of ['home', 'busy', 'result']) $(s).hidden = s !== id; };
+const h = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const num = (x, d = 1) => x == null || Number.isNaN(x) ? '–' : x.toFixed(d).replace('.', ',');
+const clock = t => `${t / 60 | 0}:${num(t % 60).padStart(4, '0')}`;
+const avg = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
 
 async function run(file) {
-  $('table').textContent = $('report').textContent = '';
+  show('busy');
+  $('prog').removeAttribute('value');
   say('Cargando modelos…');
+  // El clasificador acierta poco en vídeos nuevos (train.py lo mide), así que por defecto el usuario dice el ejercicio.
+  // El detector solo hace falta para clasificar o para la barra: sin él el análisis va mucho más rápido.
+  const move = $('move').value, needDet = !move || BAR.has(move);
   const meta = await (await fetch('models/meta.json')).json();
   const { FilesetResolver, PoseLandmarker } = await import(VISION + '/vision_bundle.mjs');
-  const ort = await import(ORT);
+  const ort = needDet && await import(ORT);
   const pose = await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(VISION + '/wasm'), {
     baseOptions: { modelAssetPath: POSE_URL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 1,
   });
   // ?v= cambia con cada entrenamiento, así el service worker no sirve un detector viejo
-  const det = await ort.InferenceSession.create(`models/detector.onnx?v=${meta.version}`,
+  const det = needDet && await ort.InferenceSession.create(`models/detector.onnx?v=${meta.version}`,
     { executionProviders: ['webgpu', 'wasm'] });
 
-  const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto' });
-  v.src = URL.createObjectURL(file);
+  const url = URL.createObjectURL(file); // lo usa luego el reproductor
+  const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: url });
   await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = () => ko(new Error('no puedo leer el vídeo')); });
   const s = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
   const c = Object.assign(document.createElement('canvas'),
@@ -45,28 +48,27 @@ async function run(file) {
     ctx.drawImage(v, 0, 0, c.width, c.height);
     const lm = pose.detectForVideo(c, (i * 1000) / POSE_FPS).landmarks[0];
     kp.push(lm ? lm.map(p => [p.x * c.width, p.y * c.height]) : null);
-    if (i % 2 === 0) { // detector a 5 fps; ponytail: trayectoria de barra gruesa, subir fps en bloques de barra si hace falta
+    if (det && i % 2 === 0) { // detector a 5 fps; ponytail: trayectoria de barra gruesa, subir fps en bloques de barra si hace falta
       const boxes = await detect(ort, det, c, meta.detector);
       seen.push({ i, names: boxes.map(b => b.name) });
       const p = boxes.filter(b => b.name === 'weight plate').sort((a, b) => b.w * b.h - a.w * a.h)[0];
-      if (p) plates.push({ i, x: p.cx * c.width, d: Math.max(p.w * c.width, p.h * c.height) });
+      if (p) plates.push({ i, x: p.cx * c.width, y: p.cy * c.height, d: Math.max(p.w * c.width, p.h * c.height) });
     }
-    if (i % 10 === 0) say(`Analizando… ${Math.round((100 * i) / n)} %`);
+    if (i % 10 === 0) { say(`Analizando… ${Math.round((100 * i) / n)} %`); $('prog').value = i / n; }
   }
-  URL.revokeObjectURL(v.src);
   pose.close();
-  await det.release(); // libera memoria antes de cargar el LLM
+  if (det) await det.release(); // libera la memoria de la GPU
 
   const labels = [];
   for (let w = 0; w + WIN <= kp.length; w += WIN) {
+    if (move) { labels.push(move); continue; }
     const names = new Set(seen.filter(q => q.i >= w && q.i < w + WIN).flatMap(q => q.names));
     const f = poseFeatures(kp.slice(w, w + WIN), meta.equipment.map(e => +names.has(e)));
     labels.push(f ? mlp(meta.movement, f) : 'other');
   }
-  const blocks = analyze(kp, labels, plates);
-  $('table').textContent = reportTemplate(blocks);
-  if (blocks.length) await narrate(blocks);
-  else say('');
+  const blocks = analyze(kp, labels);
+  say('');
+  render({ url, kp, plates, blocks, w: c.width, h: c.height, dur: v.duration, move: move || blocks[0]?.movimiento });
 }
 
 async function detect(ort, det, src, { resolution: R, classes }) {
@@ -82,29 +84,173 @@ async function detect(ort, det, src, { resolution: R, classes }) {
     let k = 0;
     for (let j = 1; j < nc; j++) if (lg[q * nc + j] > lg[q * nc + k]) k = j;
     if (classes[k] && 1 / (1 + Math.exp(-lg[q * nc + k])) >= DET_THRESHOLD)
-      res.push({ name: classes[k], cx: box[4 * q], w: box[4 * q + 2], h: box[4 * q + 3] });
+      res.push({ name: classes[k], cx: box[4 * q], cy: box[4 * q + 1], w: box[4 * q + 2], h: box[4 * q + 3] });
   }
   return res;
 }
 
-async function narrate(blocks) {
-  const gpu = await navigator.gpu?.requestAdapter();
-  if (!gpu?.features.has('shader-f16')) return say('Este móvil no puede ejecutar la IA del reporte; arriba tienes el análisis.');
-  const webllm = await import(WEBLLM);
-  if (!(await webllm.hasModelInCache(LLM_MODEL)) &&
-      !confirm('Para redactar el reporte hay que descargar la IA una sola vez (~0,7 GB). Mejor con wifi. ¿Descargar ahora?'))
-    return say('');
-  const llm = await webllm.CreateMLCEngine(LLM_MODEL, { initProgressCallback: p => say(p.text) });
-  say('Escribiendo el reporte…');
-  const stream = await llm.chat.completions.create({
-    stream: true, temperature: 0.3,
-    messages: [{ role: 'user', content: `${PROMPT}\n\n${JSON.stringify(blocks)}` }],
-  });
-  for await (const ch of stream) $('report').textContent += (ch.choices[0]?.delta?.content ?? '').replace(/[*#]/g, '');
-  await llm.unload();
-  say('');
+// Vista de análisis: vídeo con esqueleto y trayectoria, gráfica de velocidad sincronizada y tabla de reps.
+function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
+  show('result');
+  const v = $('player'), ov = $('overlay'), g = ov.getContext('2d');
+  if (v.src) URL.revokeObjectURL(v.src);
+  v.src = url;
+  document.querySelector('[data-rate="1"]').click();
+  ov.width = w; ov.height = H;
+  const { pts, source } = track(kp, plates, move);
+  const reps = blocks.flatMap(b => b.reps_detalle.map((r, k, a) => ({
+    ...r, move: b.movimiento, from: k ? a[k - 1].t : Math.max(b.desde_s, r.abajo - 1.5), secs: k ? r.t - a[k - 1].t : null,
+    vUp: avg(pts.filter(p => p.v != null && p.t >= r.abajo && p.t <= r.t).map(p => p.v)), // velocidad media de subida
+  })));
+
+  $('title').textContent = [...new Set(blocks.map(b => b.movimiento))].join(' · ') || 'Sin ejercicio reconocido';
+  $('source').textContent = `· punto seguido: ${source}${source === 'el disco' ? '' : ', aproximada'}`;
+  const withChecks = reps.filter(r => Object.keys(r.checks).length);
+  const clean = withChecks.filter(r => Object.values(r.checks).every(c => c.ok)).length;
+  $('tiles').replaceChildren(...[
+    [reps.length, blocks.length && blocks.every(b => b.reps == null) ? 'ciclos' : 'reps'],
+    [num(avg(reps.map(r => r.secs).filter(x => x != null))), 's por rep'],
+    [withChecks.length ? `${clean}/${withChecks.length}` : '–', 'con buena técnica'],
+    [num(avg(reps.map(r => r.vUp).filter(x => x != null)), 2), 'm/s de subida media'],
+  ].map(([val, label]) => h('div', { className: 'tile' }, h('b', {}, String(val)), h('span', {}, label))));
+  $('report').replaceChildren(...report(blocks, reps.map(r => r.vUp)).flatMap(({ title, items }) => [h('h4', {}, title),
+    h('ul', {}, ...items.map(([b, t]) => h('li', {}, ...(b ? [h('b', {}, b), ' '] : []), t)))]));
+
+  const names = [...new Set(reps.flatMap(r => Object.keys(r.checks)))];
+  const multi = new Set(reps.map(r => r.move)).size > 1, secs = reps.some(r => r.secs != null);
+  const head = ['Rep', ...(multi ? ['Ejercicio'] : []), 'Momento', ...(secs ? ['s'] : []), 'm/s subida', ...names.map(c => CHECK_NAMES[c].split(' (')[0])];
+  $('reps').replaceChildren(
+    h('thead', {}, h('tr', {}, ...head.map(t => h('th', { scope: 'col' }, t)))),
+    h('tbody', {}, ...reps.map((r, k) => {
+      const tr = h('tr', { tabIndex: 0 }, h('td', {}, `R${k + 1}`), ...(multi ? [h('td', { className: 'txt' }, r.move)] : []),
+        h('td', {}, clock(r.t)), ...(secs ? [h('td', {}, num(r.secs))] : []), h('td', {}, num(r.vUp, 2)),
+        ...names.map(c => !r.checks[c] ? h('td', {}, '')
+          : h('td', { className: r.checks[c].ok ? 'ok' : 'ko', ariaLabel: r.checks[c].ok ? 'bien' : 'falla' }, r.checks[c].ok ? '✓' : '✗')));
+      tr.onclick = () => { v.currentTime = r.from; v.play(); };
+      tr.onkeydown = e => { if (e.key === 'Enter') tr.onclick(); };
+      return tr;
+    })));
+  $('repsWrap').hidden = !reps.length;
+
+  const setHead = chart(pts, reps, dur, t => { v.currentTime = t; });
+  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  // Cada rep deja su trayectoria con un color de mapa de calor: primeras rojas, últimas amarillas.
+  const heat = k => {
+    const x = reps.length > 1 ? (2 * k) / (reps.length - 1) : 0, i = Math.min(1, x | 0), f = x - i;
+    return `rgb(${HEAT[i].map((c, j) => Math.round(c + (HEAT[i + 1][j] - c) * f))})`;
+  };
+  const paths = reps.map(r => pts.filter(p => p.t >= r.from && p.t <= r.t));
+  const line = (ps, color, width) => {
+    g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+    ps.forEach((p, k) => k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
+    g.stroke();
+  };
+  $('heatKey').hidden = reps.length < 2;
+  $('heatBar').style.background = `linear-gradient(90deg, ${HEAT.map(c => `rgb(${c})`)})`;
+  $('heatN').textContent = `R${reps.length}`;
+  const rows = [...$('reps').tBodies[0].rows], id = render.id = (render.id ?? 0) + 1;
+  let lastRow = -1;
+  const frame = () => {
+    if (render.id !== id) return; // otro vídeo: este bucle se acaba
+    requestAnimationFrame(frame);
+    if ($('result').hidden) return;
+    const t = v.currentTime, f = kp[Math.round(t * POSE_FPS)];
+    g.clearRect(0, 0, w, H);
+    g.lineCap = g.lineJoin = 'round';
+    if (f) {
+      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = w / 300; g.beginPath();
+      for (const [a, b] of SKELETON) { g.moveTo(...f[a]); g.lineTo(...f[b]); }
+      g.stroke();
+    }
+    const k = reps.findLastIndex(r => r.from <= t), inRep = k >= 0 && t <= reps[k].t;
+    for (let j = 0; j < (inRep ? k : k + 1); j++) line(paths[j], heat(j), w / 300); // reps ya hechas
+    // la rep en curso desde su inicio; fuera de una rep, los últimos 2 s en el color de la app
+    const trail = pts.filter(p => p.t <= t && (inRep ? p.t >= reps[k].from : p.t > t - 2)), col = inRep ? heat(k) : accent;
+    if (trail.length) {
+      line(trail, col, w / 150);
+      const p = trail.at(-1);
+      g.beginPath(); g.arc(p.x, p.y, w / 80, 0, 2 * Math.PI);
+      g.fillStyle = col; g.fill(); g.lineWidth = w / 300; g.strokeStyle = '#000'; g.stroke();
+    }
+    setHead(t);
+    $('hudRep').textContent = reps.length ? `R${k + 1 || '–'} / ${reps.length}` : '';
+    $('hudV').textContent = `${num(trail.at(-1)?.v, 2)} m/s`;
+    if (k !== lastRow) { rows[lastRow]?.classList.remove('now'); rows[k]?.classList.add('now'); lastRow = k; }
+  };
+  frame();
 }
 
+const NS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  parent.append(e);
+  return e;
+};
+
+// Una serie (velocidad vertical), marcas de rep arriba y cabezal sincronizado; tocar o arrastrar mueve el vídeo.
+function chart(pts, reps, dur, seek) {
+  const svg = $('chart'), tip = $('tip');
+  svg.replaceChildren();
+  const W = svg.clientWidth || 600, H = 200, L = 34, R = 10, T = 26, B = 22;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const top = Math.max(0.5, Math.ceil(Math.max(0, ...pts.map(p => Math.abs(p.v ?? 0))) * 2) / 2);
+  const step = top <= 1 ? 0.5 : top <= 3 ? 1 : 2;
+  const x = t => L + (t / dur) * (W - L - R), y = val => T + ((top - val) / (2 * top)) * (H - T - B);
+  for (let val = -Math.floor(top / step) * step; val <= top + 1e-9; val += step) {
+    svgEl('line', { x1: L, x2: W - R, y1: y(val), y2: y(val), class: val ? 'grid' : 'zero' }, svg);
+    svgEl('text', { x: L - 6, y: y(val) + 3.5, class: 'ax', 'text-anchor': 'end' }, svg).textContent = num(val, step < 1 ? 1 : 0);
+  }
+  const xs = [5, 10, 15, 30, 60, 120].find(st => dur / st <= 6) ?? 300;
+  for (let t = 0; t <= dur; t += xs)
+    svgEl('text', { x: x(t), y: H - 6, class: 'ax', 'text-anchor': 'middle' }, svg).textContent = clock(t).replace(/,\d$/, '');
+  let d = '', prev = null;
+  for (const p of pts) {
+    if (p.v == null) { prev = null; continue; }
+    d += `${prev && p.t - prev.t < 0.7 ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`;
+    prev = p;
+  }
+  svgEl('path', { d, class: 'series' }, svg);
+  const every = [1, 2, 5, 10, 20].find(n => ((W - L - R) / Math.max(1, reps.length)) * n >= 28) ?? 50;
+  let lastX = -Infinity;
+  reps.forEach((r, k) => {
+    const X = x(r.t), cs = Object.values(r.checks);
+    if (((k + 1) % every === 0 || every === 1) && X - lastX >= 26) { // reps muy juntas: solo la primera lleva nombre
+      svgEl('text', { x: X, y: 9, class: 'rep', 'text-anchor': 'middle' }, svg).textContent = `R${k + 1}`;
+      lastX = X;
+    }
+    // rep bien: raya verde; con fallo: aspa roja (forma y color, no solo color); sin comprobaciones: raya gris
+    if (cs.some(c => !c.ok)) svgEl('path', { d: `M${X - 3} 15l6 6m0-6l-6 6`, class: 'ko' }, svg);
+    else svgEl('line', { x1: X, x2: X, y1: 14, y2: 22, class: cs.length ? 'tick' : 'tick none' }, svg);
+  });
+  $('legNone').hidden = reps.every(r => Object.keys(r.checks).length);
+  const head = svgEl('line', { y1: T - 2, y2: H - B, class: 'head' }, svg);
+  const hair = svgEl('line', { y1: T - 2, y2: H - B, class: 'hair', visibility: 'hidden' }, svg);
+  const tAt = e => Math.min(dur, Math.max(0, ((e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R)) * dur));
+  svg.onpointermove = e => {
+    const t = tAt(e), p = pts.reduce((b, q) => q.v != null && Math.abs(q.t - t) < Math.abs(b.t - t) ? q : b, { t: Infinity });
+    if (e.buttons) seek(t);
+    if (!Number.isFinite(p.t)) return;
+    hair.setAttribute('x1', x(p.t)); hair.setAttribute('x2', x(p.t)); hair.setAttribute('visibility', 'visible');
+    tip.replaceChildren(h('b', {}, `${num(p.v, 2)} m/s`), ` · ${clock(p.t)}`);
+    tip.style.left = `${Math.min(W - 60, Math.max(60, x(p.t)))}px`;
+    tip.hidden = false;
+  };
+  svg.onpointerleave = () => { hair.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+  svg.onpointerdown = e => seek(tAt(e));
+  return t => { head.setAttribute('x1', x(t)); head.setAttribute('x2', x(t)); };
+}
+
+$('move').append(...Object.keys(MOVES).map(m => new Option(m)));
 for (const el of document.querySelectorAll('input[type=file]'))
-  el.onchange = () => el.files[0] && run(el.files[0]).catch(e => say(`Error: ${e.message}`)).finally(() => { el.value = ''; });
+  el.onchange = () => el.files[0] && run(el.files[0]).catch(e => { show('home'); say(`Error: ${e.message}`); })
+    .finally(() => { el.value = ''; });
+for (const b of document.querySelectorAll('[data-step]'))
+  b.onclick = () => { const v = $('player'); v.pause(); v.currentTime = Math.max(0, v.currentTime + Number(b.dataset.step)); };
+for (const b of document.querySelectorAll('[data-rate]'))
+  b.onclick = () => {
+    $('player').playbackRate = Number(b.dataset.rate);
+    for (const o of document.querySelectorAll('[data-rate]')) o.setAttribute('aria-pressed', o === b);
+  };
+$('again').onclick = () => { $('player').pause(); say(''); show('home'); };
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
