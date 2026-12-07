@@ -145,9 +145,18 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     ps.forEach((p, k) => k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
     g.stroke();
   };
+  // deslizador: se dibujan R1…RX, X de 2 a la última rep (por defecto todas)
+  // la barra se colorea hasta el tirador con los colores de R1…RX, los mismos del vídeo; el resto, gris
+  const hx = Object.assign($('heatX'), { max: reps.length, value: reps.length });
+  hx.oninput = () => {
+    const x = +hx.value, f = reps.length > 2 ? (x - 2) / (reps.length - 2) : 1;
+    const stops = [0, 1, 2, 3, 4].map(i => heat(Math.round((i * (x - 1)) / 4)));
+    hx.style.background = `linear-gradient(90deg, ${stops}) 0 / ${f * 100}% 100% no-repeat, var(--line)`;
+    $('heatOut').textContent = `R1–R${x} de ${reps.length}`;
+    hx.ariaValueText = `de R1 a R${x} de ${reps.length}`;
+  };
+  hx.oninput();
   $('heatKey').hidden = reps.length < 2;
-  $('heatBar').style.background = `linear-gradient(90deg, ${HEAT.map(c => `rgb(${c})`)})`;
-  $('heatN').textContent = `R${reps.length}`;
   const rows = [...$('reps').tBodies[0].rows], id = render.id = (render.id ?? 0) + 1;
   let lastRow = -1;
   const frame = () => {
@@ -163,7 +172,7 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
       g.stroke();
     }
     const k = reps.findLastIndex(r => r.from <= t), inRep = k >= 0 && t <= reps[k].t;
-    for (let j = 0; j < (inRep ? k : k + 1); j++) line(paths[j], heat(j), w / 300); // reps ya hechas
+    for (let j = 0; j < +hx.value; j++) if (!inRep || j !== k) line(paths[j], heat(j), w / 300); // la de ahora va abajo
     // la rep en curso desde su inicio; fuera de una rep, los últimos 2 s en el color de la app
     const trail = pts.filter(p => p.t <= t && (inRep ? p.t >= reps[k].from : p.t > t - 2)), col = inRep ? heat(k) : accent;
     if (trail.length) {

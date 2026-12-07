@@ -94,9 +94,12 @@
   #tip b { color: var(--text); }
   .legend { color: var(--muted); font-size: .8rem; margin: .5rem 0 0; }
   .legend .tick { display: inline-block; width: 2px; height: 10px; background: var(--good); margin-right: .3rem; }
-  .heat { margin: -.5rem 0 0; }
-  .heat i { display: inline-block; width: 5rem; height: 6px; border-radius: 3px; margin: 0 .4rem; vertical-align: middle; }
-  .heat span:first-of-type { margin-left: .4rem; }
+  .heat { display: flex; align-items: center; gap: .6rem; margin: -.5rem 0 0; }
+  .heat[hidden] { display: none; }
+  .heat output { font-family: var(--mono); color: var(--text); min-width: 7rem; }
+  .heat input { flex: 1; appearance: none; height: 6px; border-radius: 3px; margin: 0; }
+  .heat input::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--text); border: 3px solid var(--bg); }
+  .heat input::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--text); border: 3px solid var(--bg); }
   .legend .none { background: var(--muted); margin-left: .75rem; }
   .legend .ko { color: var(--bad); font-weight: 700; margin: 0 .25rem 0 .75rem; }
   .scroll { overflow-x: auto; }
@@ -162,7 +165,8 @@
       <button data-rate="0.25">0,25×</button><button data-rate="0.5">0,5×</button><button data-rate="1" aria-pressed="true">1×</button>
     </div>
   </div>
-  <p class="legend heat" id="heatKey">Trayectoria de cada rep <span>R1</span><i id="heatBar"></i><span id="heatN"></span></p>
+  <label class="legend heat" id="heatKey">Trayectorias <output id="heatOut"></output>
+    <input type="range" id="heatX" min="2" step="1"></label>
   <section class="card">
     <h3>Velocidad vertical, m/s <small id="source"></small></h3>
     <div class="chart">
