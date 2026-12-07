@@ -2018,6 +2018,12 @@ dependencies = [
     { name = "transformers" },
 ]
 
+[package.dev-dependencies]
+test = [
+    { name = "numpy" },
+    { name = "scikit-learn" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "mediapipe" },
@@ -2028,6 +2034,12 @@ requires-dist = [
     { name = "supervision" },
     { name = "torch" },
     { name = "transformers" },
+]
+
+[package.metadata.requires-dev]
+test = [
+    { name = "numpy" },
+    { name = "scikit-learn" },
 ]
 
 [[package]]

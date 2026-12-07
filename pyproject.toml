@@ -16,3 +16,7 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+[dependency-groups]
+# lo que necesita test_parity.py; CI instala solo esto (el proyecto entero trae torch y tarda minutos)
+test = ["numpy", "scikit-learn"]

@@ -29,7 +29,7 @@ Antes hay que aceptar la licencia de `facebook/sam3` en Hugging Face e iniciar s
 
 ```sh
 uv sync
-uv run python test_parity.py   # el check del repo
+uv run python test_parity.py   # el check del repo; GitHub Actions lo pasa en cada push
 uv run python label.py 20      # prueba: 20 frames, revisar out/preview/
 uv run python label.py         # etiquetado completo; se puede cortar y reanudar
 uv run python train.py 1       # 1 época para ver que arranca
