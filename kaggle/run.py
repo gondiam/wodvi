@@ -1,5 +1,5 @@
 """Entrena el detector de material en una T4 de Kaggle; lo lanza kaggle/train.sh con data/coco como dataset privado.
-Mismos hiperparámetros que train.py. La exportación a ONNX int8 se hace después en el Mac, con train.py 0."""
+Mismos hiperparámetros que train.py. La exportación a ONNX fp16 se hace después en el Mac, con train.py 0."""
 import glob
 import shutil
 import subprocess
