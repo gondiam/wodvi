@@ -17,6 +17,13 @@ const h = (tag, props, ...kids) => { const e = Object.assign(document.createElem
 const num = (x, d = 1) => x == null || Number.isNaN(x) ? '–' : x.toFixed(d).replace('.', ',');
 const clock = t => `${t / 60 | 0}:${num(t % 60).padStart(4, '0')}`;
 const avg = a => a.length ? a.reduce((s, v) => s + v, 0) / a.length : null;
+// Solo para dibujar: media móvil de ±0,2 s, porque la pose tiembla unos píxeles por frame y la trayectoria salía en
+// zigzag. La velocidad se calcula antes, con los puntos sin suavizar.
+const smooth = ps => ps.map((p, k) => {
+  const n = ps.slice(Math.max(0, k - 2), k + 3).filter(q => Math.abs(q.t - p.t) <= 0.2 + 1e-9);
+  return { ...p, x: avg(n.map(q => q.x)), y: avg(n.map(q => q.y)) };
+});
+const lerp = (a, b, f) => a + (b - a) * f;
 
 async function run(file) {
   show('busy');
@@ -143,23 +150,25 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   };
   const heat = k => `rgb(${heatRGB(k)})`;
   const setStrip = strip(reps, heatRGB, r => { v.currentTime = r.from; v.play(); });
-  const paths = reps.map(r => pts.filter(p => p.t >= r.from && p.t <= r.t));
+  // de cada rep hecha queda solo la subida, que es lo que se mide; con la bajada encima salía el doble de rayas
+  const drawn = smooth(pts), paths = reps.map(r => drawn.filter(p => p.t >= r.abajo && p.t <= r.t));
   const line = (ps, color, width) => {
     g.strokeStyle = color; g.lineWidth = width; g.beginPath();
     ps.forEach((p, k) => k ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y));
     g.stroke();
   };
-  // deslizador: se dibujan R1…RX, X de 2 a la última rep (por defecto todas)
-  // la barra se colorea hasta el tirador con los colores de R1…RX, los mismos del vídeo; el resto, gris
+  // deslizador: quedan las trayectorias de las reps ya hechas hasta RX (por defecto todas); moverlo lleva el vídeo
+  // al final de RX. La barra se colorea hasta el tirador con los colores de R1…RX, los mismos del vídeo; el resto, gris
   const hx = Object.assign($('heatX'), { max: reps.length, value: reps.length });
-  hx.oninput = () => {
+  const label = () => {
     const x = +hx.value, f = reps.length > 2 ? (x - 2) / (reps.length - 2) : 1;
     const stops = [0, 1, 2, 3, 4].map(i => heat(Math.round((i * (x - 1)) / 4)));
     hx.style.background = `linear-gradient(90deg, ${stops}) 0 / ${f * 100}% 100% no-repeat, var(--line)`;
     $('heatOut').textContent = `R1–R${x} de ${reps.length}`;
     hx.ariaValueText = `de R1 a R${x} de ${reps.length}`;
   };
-  hx.oninput();
+  hx.oninput = () => { label(); v.pause(); v.currentTime = reps[hx.value - 1].t + 0.05; };
+  label();
   $('heatKey').hidden = reps.length < 2;
   const rows = [...$('reps').tBodies[0].rows], id = render.id = (render.id ?? 0) + 1;
   let lastRow = -1;
@@ -167,7 +176,9 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     if (render.id !== id) return; // otro vídeo: este bucle se acaba
     requestAnimationFrame(frame);
     if ($('result').hidden) return;
-    const t = v.currentTime, f = kp[Math.round(t * POSE_FPS)];
+    // la pose va a 10 fps y el vídeo a 30: se interpola entre los dos frames de pose más cercanos para que no salte
+    const t = v.currentTime, i = t * POSE_FPS, a = kp[Math.floor(i)], b = kp[Math.ceil(i)];
+    const f = a && b ? a.map((p, j) => [lerp(p[0], b[j][0], i % 1), lerp(p[1], b[j][1], i % 1)]) : a ?? b;
     g.clearRect(0, 0, w, H);
     g.lineCap = g.lineJoin = 'round';
     if (f) { // esqueleto: hombros y caderas en blanco, lado izquierdo lila, derecho azul, articulaciones con punto
@@ -180,9 +191,14 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
       for (const j of new Set(SKELETON.flat())) { g.beginPath(); g.arc(...f[j], w / 220, 0, 2 * Math.PI); g.fill(); g.stroke(); }
     }
     const k = reps.findLastIndex(r => r.from <= t), inRep = k >= 0 && t <= reps[k].t;
-    for (let j = 0; j < +hx.value; j++) if (!inRep || j !== k) line(paths[j], heat(j), w / 300); // la de ahora va abajo
+    const done = reps.findLastIndex(r => r.t <= t) + 1, last = reps[done - 1];
+    g.globalAlpha = 0.45; // las reps anteriores, atenuadas: la de ahora es la que se lee
+    for (let j = 0; j < Math.min(+hx.value, done); j++) line(paths[j], heat(j), w / 300);
+    g.globalAlpha = 1;
     // la rep en curso desde su inicio; fuera de una rep, los últimos 2 s en el color de la app
-    const trail = pts.filter(p => p.t <= t && (inRep ? p.t >= reps[k].from : p.t > t - 2)), col = inRep ? heat(k) : accent;
+    const trail = drawn.filter(p => p.t <= t && (inRep ? p.t >= reps[k].from : p.t > t - 2)), col = inRep ? heat(k) : accent;
+    const nx = drawn.find(p => p.t > t), pv = trail.at(-1); // el punto avanza entre frames, no a saltos
+    if (pv && nx && nx.t - pv.t < 0.5) trail.push({ ...pv, x: lerp(pv.x, nx.x, (t - pv.t) / (nx.t - pv.t)), y: lerp(pv.y, nx.y, (t - pv.t) / (nx.t - pv.t)) });
     if (trail.length) {
       line(trail, col, w / 150);
       const p = trail.at(-1);
@@ -190,7 +206,6 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
       g.fillStyle = col; g.fill(); g.lineWidth = w / 300; g.strokeStyle = '#000'; g.stroke();
     }
     // al acabar una rep, su velocidad en una etiqueta junto a su punto más alto durante 1,5 s
-    const done = reps.findLastIndex(r => r.t <= t) + 1, last = reps[done - 1];
     if (last?.vUp != null && t - last.t < 1.5 && paths[done - 1].length) {
       const p = paths[done - 1].at(-1), txt = `R${done} · ${num(last.vUp, 2)} m/s`, fs = Math.round(w / 30);
       g.font = `600 ${fs}px system-ui, sans-serif`;
