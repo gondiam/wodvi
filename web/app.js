@@ -6,6 +6,8 @@ const ORT = CDN + 'onnxruntime-web@1.31.1/dist/ort.webgpu.min.mjs';
 const POSE_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task';
 const DET_THRESHOLD = 0.5;
 const HEAT = [[188, 55, 84], [243, 120, 25], [246, 215, 70]]; // inferno 0,5–0,9: el tramo oscuro no se ve sobre vídeo
+const SIDE = { c: 'rgba(255,255,255,.85)', l: 'rgba(196,181,253,.9)', r: 'rgba(125,211,252,.9)' }; // centro, izquierda, derecha
+const ink = ([r, g, b]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? '#0b0e11' : '#fff'; // texto legible sobre ese color
 const SKELETON = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 
 const $ = id => document.getElementById(id);
@@ -135,10 +137,12 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   const setHead = chart(pts, reps, dur, t => { v.currentTime = t; });
   const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
   // Cada rep deja su trayectoria con un color de mapa de calor: primeras rojas, últimas amarillas.
-  const heat = k => {
+  const heatRGB = k => {
     const x = reps.length > 1 ? (2 * k) / (reps.length - 1) : 0, i = Math.min(1, x | 0), f = x - i;
-    return `rgb(${HEAT[i].map((c, j) => Math.round(c + (HEAT[i + 1][j] - c) * f))})`;
+    return HEAT[i].map((c, j) => Math.round(c + (HEAT[i + 1][j] - c) * f));
   };
+  const heat = k => `rgb(${heatRGB(k)})`;
+  const setStrip = strip(reps, heatRGB, r => { v.currentTime = r.from; v.play(); });
   const paths = reps.map(r => pts.filter(p => p.t >= r.from && p.t <= r.t));
   const line = (ps, color, width) => {
     g.strokeStyle = color; g.lineWidth = width; g.beginPath();
@@ -166,10 +170,14 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     const t = v.currentTime, f = kp[Math.round(t * POSE_FPS)];
     g.clearRect(0, 0, w, H);
     g.lineCap = g.lineJoin = 'round';
-    if (f) {
-      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = w / 300; g.beginPath();
-      for (const [a, b] of SKELETON) { g.moveTo(...f[a]); g.lineTo(...f[b]); }
-      g.stroke();
+    if (f) { // esqueleto: hombros y caderas en blanco, lado izquierdo lila, derecho azul, articulaciones con punto
+      g.lineWidth = w / 250;
+      for (const [a, b] of SKELETON) {
+        g.strokeStyle = SIDE[b - a === 1 ? 'c' : a % 2 ? 'l' : 'r'];
+        g.beginPath(); g.moveTo(...f[a]); g.lineTo(...f[b]); g.stroke();
+      }
+      g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = w / 600;
+      for (const j of new Set(SKELETON.flat())) { g.beginPath(); g.arc(...f[j], w / 220, 0, 2 * Math.PI); g.fill(); g.stroke(); }
     }
     const k = reps.findLastIndex(r => r.from <= t), inRep = k >= 0 && t <= reps[k].t;
     for (let j = 0; j < +hx.value; j++) if (!inRep || j !== k) line(paths[j], heat(j), w / 300); // la de ahora va abajo
@@ -181,12 +189,82 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
       g.beginPath(); g.arc(p.x, p.y, w / 80, 0, 2 * Math.PI);
       g.fillStyle = col; g.fill(); g.lineWidth = w / 300; g.strokeStyle = '#000'; g.stroke();
     }
+    // al acabar una rep, su velocidad en una etiqueta junto a su punto más alto durante 1,5 s
+    const done = reps.findLastIndex(r => r.t <= t) + 1, last = reps[done - 1];
+    if (last?.vUp != null && t - last.t < 1.5 && paths[done - 1].length) {
+      const p = paths[done - 1].at(-1), txt = `R${done} · ${num(last.vUp, 2)} m/s`, fs = Math.round(w / 30);
+      g.font = `600 ${fs}px system-ui, sans-serif`;
+      const bw = g.measureText(txt).width + fs, bh = fs * 1.7;
+      const bx = Math.min(w - bw - 4, Math.max(4, p.x - bw / 2)), by = Math.max(4, p.y - bh - w / 25);
+      g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fillStyle = heat(done - 1); g.fill();
+      g.fillStyle = ink(heatRGB(done - 1)); g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(txt, bx + bw / 2, by + bh / 2);
+    }
+    setStrip(done);
     setHead(t);
     $('hudRep').textContent = reps.length ? `R${k + 1 || '–'} / ${reps.length}` : '';
     $('hudV').textContent = `${num(trail.at(-1)?.v, 2)} m/s`;
     if (k !== lastRow) { rows[lastRow]?.classList.remove('now'); rows[k]?.classList.add('now'); lastRow = k; }
   };
   frame();
+}
+
+// Seguimiento por rep: cada rep entra como un círculo numerado según su velocidad de subida en cuanto termina
+// en el vídeo, con el color de su trayectoria; la última lleva anillo y su cifra. Debajo, reps hechas, mejor y media.
+function strip(reps, rgb, seek) {
+  const svg = $('strip'), vals = reps.map(r => r.vUp).filter(x => x != null);
+  $('trackWrap').hidden = !vals.length;
+  if (!vals.length) return () => {};
+  const W = svg.clientWidth || 600, R = 9, L = 18, Rt = 18;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const step = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1].find(s => (hi - lo) / s <= 5) ?? 2;
+  lo = Math.floor(lo / step) * step; hi = Math.max(lo + step, Math.ceil(hi / step) * step);
+  const x = val => L + ((val - lo) / (hi - lo)) * (W - L - Rt);
+  // cada círculo, en el nivel más bajo libre; se calcula de una vez para que no salten al ir entrando reps
+  const placed = reps.map(() => null);
+  reps.forEach((r, k) => {
+    if (r.vUp == null) return;
+    const X = x(r.vUp);
+    let l = 0;
+    while (placed.some(p => p && p.l === l && Math.abs(p.X - X) < 2 * R + 1)) l++;
+    placed[k] = { X, l };
+  });
+  let shown = -1;
+  return done => {
+    if (done === shown) return;
+    shown = done;
+    svg.replaceChildren();
+    const ok = reps.slice(0, done).flatMap((r, k) => placed[k] ? [k] : []);
+    // crece con las pilas de las reps que ya han entrado: solo hacia abajo, el vídeo no se mueve
+    const axisY = 22 + (Math.max(0, ...ok.map(k => placed[k].l)) + 1) * (2 * R + 2), H = axisY + 22;
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
+    svgEl('line', { x1: L, x2: W - Rt, y1: axisY, y2: axisY, class: 'axis' }, svg);
+    for (let val = lo; val <= hi + 1e-9; val += step) {
+      svgEl('line', { x1: x(val), x2: x(val), y1: axisY, y2: axisY + 4, class: 'axis' }, svg);
+      svgEl('text', { x: x(val), y: axisY + 16, class: 'ax', 'text-anchor': 'middle' }, svg).textContent = num(val, step < 0.1 ? 2 : 1);
+    }
+    for (const k of ok) {
+      const { X, l } = placed[k], c = rgb(k), d = svgEl('g', { class: 'dot', tabindex: 0 }, svg);
+      svgEl('circle', { cx: X, cy: axisY - R - 2 - l * (2 * R + 2), r: R, fill: `rgb(${c})` }, d);
+      svgEl('text', { x: X, y: axisY - R + 1 - l * (2 * R + 2), fill: ink(c), 'text-anchor': 'middle' }, d).textContent = k + 1;
+      svgEl('title', {}, d).textContent = `R${k + 1} · ${num(reps[k].vUp, 2)} m/s · ${clock(reps[k].t)}`;
+      d.onclick = () => seek(reps[k]);
+      d.onkeydown = e => { if (e.key === 'Enter') seek(reps[k]); };
+    }
+    const k = ok.at(-1);
+    if (k != null) {
+      const { X, l } = placed[k];
+      svgEl('circle', { cx: X, cy: axisY - R - 2 - l * (2 * R + 2), r: R + 3, class: 'ring' }, svg);
+      svgEl('text', { x: Math.min(W - 40, Math.max(40, X)), y: 12, class: 'val', 'text-anchor': 'middle' }, svg)
+        .textContent = `${num(reps[k].vUp, 2)} m/s`;
+    }
+    const v = ok.map(j => reps[j].vUp), best = ok.reduce((b, j) => (b == null || reps[j].vUp > reps[b].vUp ? j : b), null);
+    $('live').replaceChildren(...[
+      ['Reps', `${done} / ${reps.length}`],
+      ['Mejor', best == null ? '–' : num(reps[best].vUp, 2), best == null ? '' : `R${best + 1}`],
+      ['Media', v.length ? num(avg(v), 2) : '–', v.length ? 'm/s' : ''],
+    ].map(([label, val, note]) => h('div', {}, h('span', {}, label), h('b', {}, val), note ? h('small', {}, note) : '')));
+  };
 }
 
 const NS = 'http://www.w3.org/2000/svg';

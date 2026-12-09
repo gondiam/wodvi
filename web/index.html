@@ -102,6 +102,19 @@
   .heat input::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--text); border: 3px solid var(--bg); }
   .legend .none { background: var(--muted); margin-left: .75rem; }
   .legend .ko { color: var(--bad); font-weight: 700; margin: 0 .25rem 0 .75rem; }
+  #strip { display: block; width: 100%; }
+  #strip .axis { stroke: #3d464e; }
+  #strip .ax { fill: var(--muted); font: 10px var(--mono); }
+  #strip .dot { cursor: pointer; }
+  #strip .dot circle { stroke: var(--card); stroke-width: 2; }
+  #strip .dot text { font: 700 9px var(--mono); pointer-events: none; }
+  #strip .ring { fill: none; stroke: var(--text); stroke-width: 2; }
+  #strip .val { fill: var(--text); font: 600 11px var(--mono); }
+  .live { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; border-top: 1px solid var(--line);
+          margin-top: .5rem; padding-top: .75rem; }
+  .live span { display: block; color: var(--muted); font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; }
+  .live b { font: 600 1.4rem/1.3 var(--mono); font-variant-numeric: tabular-nums; }
+  .live small { color: var(--muted); font: .72rem var(--mono); margin-left: .3rem; }
   .scroll { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: .88rem; font-variant-numeric: tabular-nums; }
   th { text-align: left; color: var(--muted); font-weight: 500; font-size: .72rem; padding: .4rem .5rem;
@@ -167,6 +180,11 @@
   </div>
   <label class="legend heat" id="heatKey">Trayectorias <output id="heatOut"></output>
     <input type="range" id="heatX" min="2" step="1"></label>
+  <section class="card" id="trackWrap">
+    <h3>Velocidad de subida por rep</h3>
+    <svg id="strip" role="img" aria-label="Velocidad de subida de cada rep hecha hasta este momento del vídeo. Los valores están en la tabla."></svg>
+    <div class="live" id="live"></div>
+  </section>
   <section class="card">
     <h3>Velocidad vertical, m/s <small id="source"></small></h3>
     <div class="chart">
