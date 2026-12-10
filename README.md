@@ -41,7 +41,7 @@ El etiquetado se hace en el Mac, con SAM 3 en la GPU y el juez en Ollama, y con 
 
 ## Probar y publicar
 
-En el Mac basta con `cd web && python3 -m http.server` y abrir `http://localhost:8000` en Chrome. En el móvil hace falta HTTPS, así que `web/` se publica tal cual en GitHub Pages (en el plan gratuito el repo tiene que ser público). El detector se exporta en fp16 y pesa 61 MB, por debajo del límite de 100 MB por archivo de GitHub.
+En el Mac basta con `cd web && python3 -m http.server` y abrir `http://localhost:8000` en Chrome. En el móvil hace falta HTTPS, así que cada push a `main` publica `web/` en GitHub Pages: https://gondiam.github.io/wodvi/. En el móvil, «Añadir a pantalla de inicio» la instala como app. Los modelos no están en git, sino en la release `modelos`, y el workflow los mete en la web al publicar. Tras reentrenar: `gh release upload modelos web/models/* --clobber && gh workflow run pages`.
 
 ## Límites conocidos
 

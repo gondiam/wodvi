@@ -9,7 +9,7 @@ Las grabaciones no pueden empezar hasta el miércoles 9 de diciembre, así que e
 - [x] Comprobar que el etiquetado terminó bien: `grep -E "^\[|%" out/label.log | tail -3`.
 - [x] `kaggle/train.sh` (hecho el 6 de diciembre: mAP50:95 de 0,28 en validación): el detector entrena en una T4 de Kaggle (~1 h más la cola, que un sábado por la noche fue de 4,5 h) y el clasificador y la exportación, en el Mac. En el Mac sería `uv run python train.py`, unas 4–5 h con la GPU al máximo.
 - [x] Probar la app en Chrome del Mac (`cd web && python3 -m http.server`, luego `http://localhost:8000`) con un vídeo de YouTube que no esté en la lista de entrenamiento.
-- [ ] Decidir si el repo `gondiam/wodvi` pasa a público, porque GitHub Pages gratis no publica repos privados (la alternativa es GitHub Pro).
+- [x] Pasar el repo `gondiam/wodvi` a público (hecho el 7 de diciembre, con un repo nuevo sin el email en el historial).
 
 Al probar la app con un thruster con mancuerna (6 de diciembre) salió que el clasificador de movimiento no generaliza: 53 % en vídeos no vistos. Ahora el usuario elige el ejercicio y la detección automática queda como experimental. El detector pasó de int8 a fp16 porque en WebGPU el int8 era 30 veces más lento.
 
@@ -17,7 +17,7 @@ Al probar la app con un thruster con mancuerna (6 de diciembre) salió que el cl
 
 - [ ] Grabar según `docs/grabaciones.md`: primero la prioridad 1 y las 3–4 series de prueba en `data/box/prueba/`.
 - [ ] `uv run python label.py` (solo etiqueta lo nuevo) y `kaggle/train.sh`, si quienes salen en los vídeos aceptan que sus frames se suban a un dataset privado de Kaggle. Si no, `uv run python train.py` en el Mac.
-- [ ] Publicar en GitHub Pages con un workflow de GitHub Actions que suba `web/` (Pages solo publica la raíz o `docs/`), con los modelos dentro del repo.
+- [x] Publicar en GitHub Pages: `.github/workflows/pages.yml` sube `web/` con los modelos de la release `modelos`.
 - [ ] Probar en un iPhone y un Android: instalar la app, primera carga con cobertura, modo avión y grabar una serie. Vigilar la velocidad y la memoria en el iPhone.
 - [ ] Volver a entrenar con las grabaciones y mirar el acierto en vídeos no vistos que imprime `train.py`; probar a quitar el material de las features. Si sube claramente del 53 %, la detección automática puede volver a ser la opción por defecto.
 - [ ] Calibrar los umbrales de técnica (`THRESH` en `web/analysis.js`) y el conteo de reps con las series de prueba.
