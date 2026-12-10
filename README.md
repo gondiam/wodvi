@@ -21,7 +21,7 @@ Hace falta un móvil con navegador reciente. Con WebGPU y `shader-f16` (Safari e
 
 Para que el análisis sea fiable hay que grabar de lado, con el cuerpo entero en el plano, el móvil apoyado y una sola persona en el vídeo.
 
-Antes de grabar se elige el ejercicio. Hay una opción para que lo detecte solo, pero en vídeos que no ha visto acierta el 53 % de las ventanas, poco más que el 40 % que se saca diciendo siempre "quieto", así que es experimental hasta que haya más vídeos de entrenamiento (`train.py` imprime esa cifra). Tras el análisis se ve el vídeo con el esqueleto y la trayectoria encima, la velocidad vertical sincronizada con el vídeo y una tabla por rep con el ritmo, la velocidad media de subida y la técnica; tocar una rep o la gráfica lleva a ese momento. La velocidad sale en m/s a partir del diámetro del disco (45 cm) y, si no hay disco, del torso, y entonces es aproximada.
+Antes de grabar se elige el ejercicio. Hay una opción para que lo detecte solo, pero en vídeos que no ha visto acierta el 53 % de las ventanas, poco más que el 40 % que se saca diciendo siempre "quieto", así que es experimental hasta que haya más vídeos de entrenamiento (`train.py` imprime esa cifra). Tras el análisis se ve el vídeo con el esqueleto y la trayectoria encima y, a su lado, un panel en directo con la velocidad, los ángulos de rodilla, cadera y codo y la última rep (tiempos, velocidad media y pico, y sus checks con la cifra medida). Debajo, la velocidad vertical sincronizada con el vídeo y una tabla por rep con el ritmo, la velocidad media de subida y la técnica; tocar una rep o la gráfica lleva a ese momento. La velocidad sale en m/s a partir del diámetro del disco (45 cm) y, si no hay disco, del torso, y entonces es aproximada.
 
 ## Entrenar los modelos
 

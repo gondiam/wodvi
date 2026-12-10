@@ -1,4 +1,4 @@
-import { BAR, CHECK_NAMES, MOVES, POSE_FPS, WIN, analyze, mlp, poseFeatures, report, track } from './analysis.js';
+import { BAR, CHECK_NAMES, MOVES, POSE_FPS, TIPS, WIN, analyze, ascent, both, checkText, mlp, poseFeatures, report, track } from './analysis.js';
 
 const CDN = 'https://cdn.jsdelivr.net/npm/';
 const VISION = CDN + '@mediapipe/tasks-vision@1.3.0';
@@ -8,6 +8,8 @@ const DET_THRESHOLD = 0.5;
 const HEAT = [[188, 55, 84], [243, 120, 25], [246, 215, 70]]; // inferno 0,5–0,9: el tramo oscuro no se ve sobre vídeo
 const SIDE = { c: 'rgba(255,255,255,.85)', l: 'rgba(196,181,253,.9)', r: 'rgba(125,211,252,.9)' }; // centro, izquierda, derecha
 const ink = ([r, g, b]) => (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.55 ? '#0b0e11' : '#fff'; // texto legible sobre ese color
+// ángulos en directo, con el mismo número en el esqueleto y en el panel
+const JOINTS = [['Rodilla', 23, 25, 27], ['Cadera', 11, 23, 25], ['Codo', 11, 13, 15]];
 const SKELETON = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 
 const $ = id => document.getElementById(id);
@@ -107,10 +109,13 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   document.querySelector('[data-rate="1"]').click();
   ov.width = w; ov.height = H;
   const { pts, source } = track(kp, plates, move);
-  const reps = blocks.flatMap(b => b.reps_detalle.map((r, k, a) => ({
-    ...r, move: b.movimiento, from: k ? a[k - 1].t : Math.max(b.desde_s, r.abajo - 1.5), secs: k ? r.t - a[k - 1].t : null,
-    vUp: avg(pts.filter(p => p.v != null && p.t >= r.abajo && p.t <= r.t).map(p => p.v)), // velocidad media de subida
-  })));
+  const reps = blocks.flatMap(b => b.reps_detalle.map((r, k, a) => {
+    // t pasa a ser el final de la subida: ahí acaba la rep en el vídeo, el panel y la tabla
+    const up = ascent(pts, r), vs = up.map(p => p.v).filter(x => x != null);
+    return { ...r, t: up.at(-1)?.t ?? r.t, move: b.movimiento, from: k ? a[k - 1].t : Math.max(b.desde_s, r.abajo - 1.5),
+      secs: k ? r.t - a[k - 1].t : null, vUp: avg(vs), vMax: vs.length ? Math.max(...vs) : null };
+  }));
+  $('stage').classList.toggle('side', H > w); // vídeo vertical: panel al lado; apaisado: debajo
 
   $('title').textContent = [...new Set(blocks.map(b => b.movimiento))].join(' · ') || 'Sin ejercicio reconocido';
   $('source').textContent = `· punto seguido: ${source}${source === 'el disco' ? '' : ', aproximada'}`;
@@ -142,7 +147,8 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   $('repsWrap').hidden = !reps.length;
 
   const setHead = chart(pts, reps, dur, t => { v.currentTime = t; });
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+  const css = getComputedStyle(document.documentElement), accent = css.getPropertyValue('--accent').trim();
+  const onAccent = css.getPropertyValue('--on-accent').trim(), setCoach = coach(reps);
   // Cada rep deja su trayectoria con un color de mapa de calor: primeras rojas, últimas amarillas.
   const heatRGB = k => {
     const x = reps.length > 1 ? (2 * k) / (reps.length - 1) : 0, i = Math.min(1, x | 0), f = x - i;
@@ -189,6 +195,14 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
       }
       g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = w / 600;
       for (const j of new Set(SKELETON.flat())) { g.beginPath(); g.arc(...f[j], w / 220, 0, 2 * Math.PI); g.fill(); g.stroke(); }
+      // número de cada ángulo del panel, a la izquierda de su articulación: encima tapaba el punto que se sigue
+      const r = Math.max(w, H) / 50;
+      g.font = `700 ${Math.round(r * 1.2)}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      JOINTS.forEach(([, , j], n) => {
+        const x = (f[j][0] + f[j + 1][0]) / 2 - 2.2 * r, y = (f[j][1] + f[j + 1][1]) / 2;
+        g.beginPath(); g.arc(x, y, r, 0, 2 * Math.PI); g.fillStyle = accent; g.fill(); g.strokeStyle = '#000'; g.stroke();
+        g.fillStyle = onAccent; g.fillText(n + 1, x, y + 1);
+      });
     }
     const k = reps.findLastIndex(r => r.from <= t), inRep = k >= 0 && t <= reps[k].t;
     const done = reps.findLastIndex(r => r.t <= t) + 1, last = reps[done - 1];
@@ -217,8 +231,7 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     }
     setStrip(done);
     setHead(t);
-    $('hudRep').textContent = reps.length ? `R${k + 1 || '–'} / ${reps.length}` : '';
-    $('hudV').textContent = `${num(trail.at(-1)?.v, 2)} m/s`;
+    setCoach(f, trail.at(-1)?.v, k, done);
     if (k !== lastRow) { rows[lastRow]?.classList.remove('now'); rows[k]?.classList.add('now'); lastRow = k; }
   };
   frame();
@@ -279,6 +292,32 @@ function strip(reps, rgb, seek) {
       ['Mejor', best == null ? '–' : num(reps[best].vUp, 2), best == null ? '' : `R${best + 1}`],
       ['Media', v.length ? num(avg(v), 2) : '–', v.length ? 'm/s' : ''],
     ].map(([label, val, note]) => h('div', {}, h('span', {}, label), h('b', {}, val), note ? h('small', {}, note) : '')));
+  };
+}
+
+// Panel junto al vídeo, como el de un entrenador: rep y velocidad ahora, ángulos numerados como en el esqueleto y la
+// última rep hecha con sus tiempos y sus checks. Solo se toca el DOM cuando cambia lo que se ve.
+function coach(reps) {
+  const set = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s; };
+  $('cJoints').replaceChildren(...JOINTS.map(([name], n) => h('li', {}, h('i', {}, String(n + 1)), name, h('b', { id: `cJ${n}` }))));
+  let shown = -1;
+  return (f, v, k, done) => {
+    set('cRep', reps.length ? `Rep ${k + 1 || '–'} de ${reps.length}` : 'Sin reps');
+    set('cV', num(v, 2));
+    set('cDir', v == null ? 'm/s' : v > 0.05 ? 'm/s · subiendo' : v < -0.05 ? 'm/s · bajando' : 'm/s · quieto');
+    JOINTS.forEach(([, a, b, c], n) => set(`cJ${n}`, f ? `${Math.round(both(f, a, b, c))}°` : '–'));
+    if (done === shown) return;
+    shown = done;
+    const r = reps[done - 1];
+    $('cLast').hidden = !r;
+    if (!r) return;
+    set('cLastT', `Rep ${done} hecha`);
+    $('cNums').replaceChildren(...[['Subida media', `${num(r.vUp, 2)} m/s`], ['Pico', `${num(r.vMax, 2)} m/s`],
+      ['Bajada', `${num(r.abajo - r.from)} s`], ['Subida', `${num(r.t - r.abajo)} s`]]
+      .flatMap(([a, b]) => [h('dt', {}, a), h('dd', {}, b)]));
+    $('cChecks').replaceChildren(...Object.entries(r.checks).map(([c, { value, ok }]) => h('li', { className: ok ? 'ok' : 'ko' },
+      h('span', { ariaLabel: ok ? 'bien' : 'falla' }, ok ? '✓' : '✗'), ' ', h('b', {}, CHECK_NAMES[c].split(' (')[0]),
+      h('small', {}, checkText(c, value)), ok ? '' : h('small', { className: 'cue' }, TIPS[c].split(/[.:](?: |$)/)[0]))));
   };
 }
 

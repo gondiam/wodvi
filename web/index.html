@@ -61,14 +61,32 @@
   .tile { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: .75rem .9rem; }
   .tile b { display: block; font: 600 1.6rem/1.15 var(--mono); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
   .tile span { color: var(--muted); font-size: .78rem; }
-  .stage { display: flex; justify-content: center; background: #000; border-radius: 16px; overflow: hidden; }
-  .frame { position: relative; line-height: 0; }
+  .stage { display: grid; background: #000; border-radius: 16px; overflow: hidden; }
+  .stage.side { grid-template-columns: minmax(0, 1fr) clamp(9.5rem, 40%, 15rem); }
+  .frame { position: relative; line-height: 0; justify-self: center; align-self: center; }
   .frame video { display: block; max-width: 100%; max-height: 65vh; }
   .frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-  .hud { position: absolute; left: .6rem; top: .6rem; line-height: 1.25; pointer-events: none; padding: .4rem .65rem;
-         background: rgba(11, 14, 17, .75); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, .08);
-         border-radius: 10px; font: 500 .72rem var(--mono); color: var(--muted); }
-  .hud b { display: block; color: var(--accent); font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .coach { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 1rem; align-content: start;
+           padding: .85rem; font-size: .78rem; line-height: 1.35; color: #c9d1d6;
+           background: linear-gradient(160deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .02));
+           border-top: 1px solid rgba(255, 255, 255, .1); }
+  .stage.side .coach { border-top: 0; border-left: 1px solid rgba(255, 255, 255, .1); }
+  .coach .cap { display: block; color: var(--muted); font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; }
+  .coach .big { display: block; font: 600 2rem/1.15 var(--mono); color: var(--accent); letter-spacing: -.03em;
+                font-variant-numeric: tabular-nums; }
+  .coach ol, .coach ul { list-style: none; margin: .35rem 0 0; padding: 0; display: grid; gap: .35rem; }
+  #cJoints li { display: flex; align-items: center; gap: .45rem; }
+  #cJoints b { margin-left: auto; font: 600 .9rem var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+  .coach i { flex: none; display: grid; place-items: center; width: 1.2rem; height: 1.2rem; border-radius: 50%;
+             background: var(--accent); color: var(--on-accent); font: normal 700 .66rem var(--mono); }
+  .coach dl { display: grid; grid-template-columns: 1fr auto; gap: .15rem .5rem; margin: .35rem 0 .5rem; }
+  .coach dt { color: var(--muted); }
+  .coach dd { margin: 0; text-align: right; white-space: nowrap; font-family: var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+  #cChecks b { color: var(--text); font-weight: 600; }
+  #cChecks small { display: block; padding-left: 1.1rem; }
+  #cChecks .cue { color: var(--muted); }
+  #cChecks .ok span { color: var(--good); }
+  #cChecks .ko span { color: var(--bad); font-weight: 700; }
   .controls { display: flex; gap: .5rem; align-items: center; margin: .75rem 0 1rem; }
   .controls .icon { width: 2.75rem; font-size: 1.2rem; padding: .3rem 0; }
   .seg { margin-left: auto; display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
@@ -166,11 +184,15 @@
 <section id="result" hidden>
   <div class="bar"><button id="again">← Otro vídeo</button><h2 id="title"></h2></div>
   <div class="tiles" id="tiles"></div>
-  <div class="stage"><div class="frame">
+  <div class="stage" id="stage"><div class="frame">
     <video id="player" controls playsinline preload="auto"></video>
     <canvas id="overlay" aria-hidden="true"></canvas>
-    <div class="hud" aria-hidden="true"><span id="hudRep"></span><b id="hudV"></b></div>
-  </div></div>
+  </div>
+  <aside class="coach" aria-label="En directo">
+    <div><span class="cap" id="cRep"></span><b class="big" id="cV"></b><span class="cap" id="cDir"></span></div>
+    <div><span class="cap">Ángulos ahora</span><ol id="cJoints"></ol></div>
+    <div id="cLast" hidden><span class="cap" id="cLastT"></span><dl id="cNums"></dl><ul id="cChecks"></ul></div>
+  </aside></div>
   <div class="controls">
     <button class="icon" data-step="-0.1" aria-label="Retroceder un frame">‹</button>
     <button class="icon" data-step="0.1" aria-label="Avanzar un frame">›</button>

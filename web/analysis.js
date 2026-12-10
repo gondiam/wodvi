@@ -17,7 +17,7 @@ const angle = (f, a, b, c) => {
   return Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
 };
 // ponytail: media de los dos lados; de lado el brazo lejano sale peor. Usar la visibilidad de MediaPipe si molesta.
-const both = (f, a, b, c) => (angle(f, a, b, c) + angle(f, a + 1, b + 1, c + 1)) / 2;
+export const both = (f, a, b, c) => (angle(f, a, b, c) + angle(f, a + 1, b + 1, c + 1)) / 2;
 
 export function poseFeatures(kp, equip) {
   const fr = kp.filter(Boolean);
@@ -100,6 +100,11 @@ export const BAR = new Set(['snatch', 'power snatch', 'clean', 'power clean', 'j
 const POINT = { hip: [23, 24], wrist: [15, 16], shoulder: [11, 12], nose: [0, 0], ankle: [27, 28], hipX: [23, 24], knee: [25, 25] };
 const POINT_NAME = { hip: 'la cadera', wrist: 'las muñecas', shoulder: 'los hombros', nose: 'la cabeza', ankle: 'los pies', hipX: 'la cadera', knee: 'la rodilla' };
 const PLATE_M = 0.45, TORSO_M = 0.5; // disco olímpico de 45 cm; ponytail: torso adulto ~0,5 m, la velocidad sin disco es aproximada
+// Valor de un check para leer. Las distancias van en torsos y se pasan a cm con ese mismo torso de ~0,5 m.
+const WHERE = { depth: ['cadera', 'bajo', 'sobre', 'la rodilla'], chinOver: ['nariz', 'sobre', 'bajo', 'las manos'],
+  toesToBar: ['pies', 'sobre', 'bajo', 'las manos'] };
+export const checkText = (c, v) => !WHERE[c] ? `${Math.round(v)}°, pide ${THRESH[c]}°`
+  : `${WHERE[c][0]} ${Math.abs(Math.round(v * TORSO_M * 100))} cm ${v >= 0 ? WHERE[c][1] : WHERE[c][2]} ${WHERE[c][3]}`;
 
 // Trayectoria y velocidad vertical en m/s (+ hacia arriba), por diferencia central sobre ~0,4 s.
 export function track(kp, plates, move) {
@@ -118,6 +123,15 @@ export function track(kp, plates, move) {
       return { t: p.i / POSE_FPS, x: p.x, y: p.y, v };
     }),
   };
+}
+
+// Puntos de la subida de una rep, hasta que el punto seguido llega al 95 % de su altura máxima. La cima de countReps es
+// el punto más alto de toda la fase de arriba, descanso incluido: alargaba la subida y diluía su velocidad media.
+export function ascent(pts, r) {
+  const seg = pts.filter(p => p.t >= r.abajo && p.t <= r.t);
+  if (!seg.length) return seg;
+  const lo = seg[0].y, hi = Math.min(...seg.map(p => p.y)); // y hacia abajo
+  return seg.slice(0, seg.findIndex(p => p.y <= hi + 0.05 * (lo - hi)) + 1);
 }
 
 export function segments(labels) {
@@ -145,7 +159,7 @@ export function analyze(kp, labels) {
       t: (i0 + top) / POSE_FPS, abajo: (i0 + bottom) / POSE_FPS,
       checks: Object.fromEntries(checks.map(c => {
         const [phase, fn] = CHECKS[c], v = fn(fr[phase === 'top' ? top : bottom], sc);
-        return [c, { value: r1(v), ok: v >= THRESH[c] }];
+        return [c, { value: v, ok: v >= THRESH[c] }];
       })),
     }));
     const secs = reps.slice(1).map((r, i) => r.t - reps[i].t);
@@ -160,7 +174,7 @@ export function analyze(kp, labels) {
 const mmss = s => `${s / 60 | 0}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 const n = x => String(x).replace('.', ',');
 const some = a => a.length <= 6 ? a.join(', ') : `${a.slice(0, 5).join(', ')} y ${a.length - 5} más`;
-const TIPS = {
+export const TIPS = {
   depth: 'Baja hasta que la cadera quede por debajo de la rodilla. Si no llegas, quita peso o trabaja la movilidad de tobillo y cadera.',
   lockout: 'Arriba, estira los codos del todo y aguanta un instante antes de bajar.',
   hipExt: 'Acaba cada rep con la cadera abierta del todo: glúteos apretados y el cuerpo en línea.',
