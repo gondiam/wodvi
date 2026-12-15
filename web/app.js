@@ -14,6 +14,7 @@ const SKELETON = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [1
 
 const $ = id => document.getElementById(id);
 const say = t => { $('status').textContent = t; };
+const set = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s; }; // solo toca el DOM si cambia
 const show = id => { for (const s of ['home', 'busy', 'result']) $(s).hidden = s !== id; };
 const h = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const num = (x, d = 1) => x == null || Number.isNaN(x) ? '–' : x.toFixed(d).replace('.', ',');
@@ -146,7 +147,8 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     })));
   $('repsWrap').hidden = !reps.length;
 
-  const setHead = chart(pts, reps, dur, t => { v.currentTime = t; });
+  const hip = f => both(f, ...JOINTS[1].slice(1)); // ángulo hombro-cadera-rodilla, el 2 del panel
+  const setHead = chart(pts, kp.flatMap((f, i) => f ? [{ t: i / POSE_FPS, v: hip(f) }] : []), reps, dur, t => { v.currentTime = t; });
   const css = getComputedStyle(document.documentElement), accent = css.getPropertyValue('--accent').trim();
   const onAccent = css.getPropertyValue('--on-accent').trim(), setCoach = coach(reps);
   // Cada rep deja su trayectoria con un color de mapa de calor: primeras rojas, últimas amarillas.
@@ -212,7 +214,10 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     // la rep en curso desde su inicio; fuera de una rep, los últimos 2 s en el color de la app
     const trail = drawn.filter(p => p.t <= t && (inRep ? p.t >= reps[k].from : p.t > t - 2)), col = inRep ? heat(k) : accent;
     const nx = drawn.find(p => p.t > t), pv = trail.at(-1); // el punto avanza entre frames, no a saltos
-    if (pv && nx && nx.t - pv.t < 0.5) trail.push({ ...pv, x: lerp(pv.x, nx.x, (t - pv.t) / (nx.t - pv.t)), y: lerp(pv.y, nx.y, (t - pv.t) / (nx.t - pv.t)) });
+    if (pv && nx && nx.t - pv.t < 0.5) {
+      const u = (t - pv.t) / (nx.t - pv.t); // la velocidad también: así el punto de la gráfica va sobre su línea
+      trail.push({ ...pv, x: lerp(pv.x, nx.x, u), y: lerp(pv.y, nx.y, u), v: pv.v != null && nx.v != null ? lerp(pv.v, nx.v, u) : pv.v });
+    }
     if (trail.length) {
       line(trail, col, w / 150);
       const p = trail.at(-1);
@@ -229,9 +234,10 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
       g.fillStyle = ink(heatRGB(done - 1)); g.textAlign = 'center'; g.textBaseline = 'middle';
       g.fillText(txt, bx + bw / 2, by + bh / 2);
     }
+    const vNow = trail.at(-1)?.v;
     setStrip(done);
-    setHead(t);
-    setCoach(f, trail.at(-1)?.v, k, done);
+    setHead(t, vNow, f && hip(f));
+    setCoach(f, vNow, k, done);
     if (k !== lastRow) { rows[lastRow]?.classList.remove('now'); rows[k]?.classList.add('now'); lastRow = k; }
   };
   frame();
@@ -298,7 +304,6 @@ function strip(reps, rgb, seek) {
 // Panel junto al vídeo, como el de un entrenador: rep y velocidad ahora, ángulos numerados como en el esqueleto y la
 // última rep hecha con sus tiempos y sus checks. Solo se toca el DOM cuando cambia lo que se ve.
 function coach(reps) {
-  const set = (id, s) => { if ($(id).textContent !== s) $(id).textContent = s; };
   $('cJoints').replaceChildren(...JOINTS.map(([name], n) => h('li', {}, h('i', {}, String(n + 1)), name, h('b', { id: `cJ${n}` }))));
   let shown = -1;
   return (f, v, k, done) => {
@@ -329,29 +334,41 @@ const svgEl = (tag, attrs, parent) => {
   return e;
 };
 
-// Una serie (velocidad vertical), marcas de rep arriba y cabezal sincronizado; tocar o arrastrar mueve el vídeo.
-function chart(pts, reps, dur, seek) {
-  const svg = $('chart'), tip = $('tip');
+// Dos gráficas con el mismo eje de tiempo: velocidad vertical arriba y ángulo de cadera debajo. Dos gráficas y no dos
+// ejes en una porque con dos escalas el cruce de las líneas no significa nada. Marcas de rep arriba y cabezal con un
+// punto en cada serie; la fila de encima hace de leyenda y da los valores del cabezal, o de donde apunta el ratón.
+// Tocar o arrastrar mueve el vídeo.
+function chart(pts, angs, reps, dur, seek) {
+  const svg = $('chart');
   svg.replaceChildren();
-  const W = svg.clientWidth || 600, H = 200, L = 34, R = 10, T = 26, B = 22;
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  // T: marcas de rep encima; T–V: velocidad; A0–A1: ángulo, 180° arriba; debajo, el tiempo
+  const W = svg.clientWidth || 600, L = 34, R = 10, T = 26, V = 178, A0 = 200, A1 = 276, H = A1 + 22;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
   const top = Math.max(0.5, Math.ceil(Math.max(0, ...pts.map(p => Math.abs(p.v ?? 0))) * 2) / 2);
   const step = top <= 1 ? 0.5 : top <= 3 ? 1 : 2;
-  const x = t => L + (t / dur) * (W - L - R), y = val => T + ((top - val) / (2 * top)) * (H - T - B);
-  for (let val = -Math.floor(top / step) * step; val <= top + 1e-9; val += step) {
-    svgEl('line', { x1: L, x2: W - R, y1: y(val), y2: y(val), class: val ? 'grid' : 'zero' }, svg);
-    svgEl('text', { x: L - 6, y: y(val) + 3.5, class: 'ax', 'text-anchor': 'end' }, svg).textContent = num(val, step < 1 ? 1 : 0);
-  }
+  const x = t => L + (t / dur) * (W - L - R), y = val => T + ((top - val) / (2 * top)) * (V - T);
+  const ya = a => A0 + ((180 - a) / 180) * (A1 - A0);
+  const grid = (Y, cls, label) => {
+    svgEl('line', { x1: L, x2: W - R, y1: Y, y2: Y, class: cls }, svg);
+    svgEl('text', { x: L - 6, y: Y + 3.5, class: 'ax', 'text-anchor': 'end' }, svg).textContent = label;
+  };
+  for (let val = -Math.floor(top / step) * step; val <= top + 1e-9; val += step) grid(y(val), val ? 'grid' : 'zero', num(val, step < 1 ? 1 : 0));
+  for (const a of [0, 90, 180]) grid(ya(a), 'grid', `${a}°`);
   const xs = [5, 10, 15, 30, 60, 120].find(st => dur / st <= 6) ?? 300;
   for (let t = 0; t <= dur; t += xs)
     svgEl('text', { x: x(t), y: H - 6, class: 'ax', 'text-anchor': 'middle' }, svg).textContent = clock(t).replace(/,\d$/, '');
-  let d = '', prev = null;
-  for (const p of pts) {
-    if (p.v == null) { prev = null; continue; }
-    d += `${prev && p.t - prev.t < 0.7 ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`;
-    prev = p;
-  }
-  svgEl('path', { d, class: 'series' }, svg);
+  // cada serie, cortada donde falta el dato o hay un hueco de 0,7 s o más
+  const line = (ps, Y, cls) => {
+    let d = '', prev = null;
+    for (const p of ps) {
+      if (p.v == null) { prev = null; continue; }
+      d += `${prev && p.t - prev.t < 0.7 ? 'L' : 'M'}${x(p.t).toFixed(1)} ${Y(p.v).toFixed(1)}`;
+      prev = p;
+    }
+    svgEl('path', { d, class: cls }, svg);
+  };
+  line(pts, y, 'series');
+  line(angs, ya, 'series angle');
   const every = [1, 2, 5, 10, 20].find(n => ((W - L - R) / Math.max(1, reps.length)) * n >= 28) ?? 50;
   let lastX = -Infinity;
   reps.forEach((r, k) => {
@@ -365,21 +382,30 @@ function chart(pts, reps, dur, seek) {
     else svgEl('line', { x1: X, x2: X, y1: 14, y2: 22, class: cs.length ? 'tick' : 'tick none' }, svg);
   });
   $('legNone').hidden = reps.every(r => Object.keys(r.checks).length);
-  const head = svgEl('line', { y1: T - 2, y2: H - B, class: 'head' }, svg);
-  const hair = svgEl('line', { y1: T - 2, y2: H - B, class: 'hair', visibility: 'hidden' }, svg);
+  const head = svgEl('line', { y1: T - 2, y2: A1, class: 'head' }, svg);
+  const hair = svgEl('line', { y1: T - 2, y2: A1, class: 'hair', visibility: 'hidden' }, svg);
+  const dots = [[svgEl('circle', { r: 4, class: 'pt' }, svg), y], [svgEl('circle', { r: 4, class: 'pt angle' }, svg), ya]];
   const tAt = e => Math.min(dur, Math.max(0, ((e.clientX - svg.getBoundingClientRect().left - L) / (W - L - R)) * dur));
+  let hover = null; // [t, velocidad, ángulo] donde apunta el ratón; null: los del cabezal
   svg.onpointermove = e => {
     const t = tAt(e), p = pts.reduce((b, q) => q.v != null && Math.abs(q.t - t) < Math.abs(b.t - t) ? q : b, { t: Infinity });
     if (e.buttons) seek(t);
     if (!Number.isFinite(p.t)) return;
     hair.setAttribute('x1', x(p.t)); hair.setAttribute('x2', x(p.t)); hair.setAttribute('visibility', 'visible');
-    tip.replaceChildren(h('b', {}, `${num(p.v, 2)} m/s`), ` · ${clock(p.t)}`);
-    tip.style.left = `${Math.min(W - 60, Math.max(60, x(p.t)))}px`;
-    tip.hidden = false;
+    hover = [p.t, p.v, angs.find(q => Math.abs(q.t - p.t) < 0.05)?.v];
   };
-  svg.onpointerleave = () => { hair.setAttribute('visibility', 'hidden'); tip.hidden = true; };
+  svg.onpointerleave = () => { hair.setAttribute('visibility', 'hidden'); hover = null; };
   svg.onpointerdown = e => seek(tAt(e));
-  return t => { head.setAttribute('x1', x(t)); head.setAttribute('x2', x(t)); };
+  return (t, v, a) => {
+    head.setAttribute('x1', x(t)); head.setAttribute('x2', x(t));
+    const [at, ...vals] = hover ?? [t, v, a];
+    vals.forEach((val, k) => {
+      const [dot, Y] = dots[k];
+      dot.setAttribute('visibility', val == null ? 'hidden' : 'visible');
+      if (val != null) { dot.setAttribute('cx', x(at)); dot.setAttribute('cy', Y(val)); }
+    });
+    set('rV', num(vals[0], 2)); set('rA', vals[1] == null ? '–' : `${Math.round(vals[1])}°`); set('rT', clock(at));
+  };
 }
 
 $('move').append(...Object.keys(MOVES).map(m => new Option(m)));
