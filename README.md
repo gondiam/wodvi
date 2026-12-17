@@ -17,7 +17,7 @@ La técnica no la juzga una IA sino reglas sobre los ángulos de la pose, agrupa
 
 ## Usar la app
 
-Hace falta un móvil con navegador reciente. Con WebGPU y `shader-f16` (Safari en iOS 26 o Chrome actual en Android) el detector va rápido; sin eso funciona igual, más lento. La primera vez se descargan los modelos (unos 100 MB), y a partir de ahí WodVi funciona sin cobertura.
+Hace falta un móvil con navegador reciente. Con WebGPU y `shader-f16` (Safari en iOS 26 o Chrome actual en Android) el detector va rápido; sin eso funciona igual, más lento. La primera vez se descargan los modelos: unos 15 MB, o unos 70 MB con un ejercicio con barra, que además necesita el detector de discos. Lo descargado queda guardado y WodVi funciona sin cobertura, así que antes de ir al box conviene analizar con cobertura un ejercicio con barra.
 
 Para que el análisis sea fiable hay que grabar de lado, con el cuerpo entero en el plano, el móvil apoyado y una sola persona en el vídeo.
 

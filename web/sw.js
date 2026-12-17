@@ -10,7 +10,11 @@ const cacheFirst = req => caches.match(req).then(hit => hit || fetch(req).then(r
 // no-cache: pregunta siempre al servidor (304 si no cambió); sin él, el navegador puede dar una app.js vieja de su caché
 const networkFirst = req => fetch(req, { cache: 'no-cache' }).then(r => put(req, r)).catch(() => caches.match(req));
 
-self.addEventListener('install', () => self.skipWaiting());
+// La página se guarda ya al instalar: antes solo entraba en caché al cargarla por segunda vez, y sin cobertura no abría.
+self.addEventListener('install', e => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(['./', 'app.js', 'analysis.js'])));
+});
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
