@@ -47,7 +47,8 @@ async function run(file) {
 
   const url = URL.createObjectURL(file); // lo usa luego el reproductor
   const v = Object.assign(document.createElement('video'), { muted: true, playsInline: true, preload: 'auto', src: url });
-  await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = () => ko(new Error('no puedo leer el vídeo')); });
+  // loadedmetadata y no loadeddata: Safari en iPhone no carga ningún fotograma hasta el primer salto y se quedaba aquí
+  await new Promise((ok, ko) => { v.onloadedmetadata = ok; v.onerror = () => ko(new Error('no puedo leer el vídeo')); });
   const s = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
   const c = Object.assign(document.createElement('canvas'),
     { width: Math.round(v.videoWidth * s), height: Math.round(v.videoHeight * s) });
