@@ -87,7 +87,7 @@
   #cChecks .cue { color: var(--muted); }
   #cChecks .ok span { color: var(--good); }
   #cChecks .ko span { color: var(--bad); font-weight: 700; }
-  .controls { display: flex; gap: .5rem; align-items: center; margin: .75rem 0 1rem; }
+  .controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .75rem 0 1rem; }
   .controls .icon { width: 2.75rem; font-size: 1.2rem; padding: .3rem 0; }
   .seg { margin-left: auto; display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 2px; }
   .seg button { border: 0; background: none; padding: .4rem .7rem; font: .82rem var(--mono); color: var(--muted); }
@@ -198,6 +198,7 @@
   <div class="controls">
     <button class="icon" data-step="-0.1" aria-label="Retroceder un frame">‹</button>
     <button class="icon" data-step="0.1" aria-label="Avanzar un frame">›</button>
+    <button id="export">Exportar vídeo</button>
     <div class="seg" role="group" aria-label="Velocidad de reproducción">
       <button data-rate="0.25">0,25×</button><button data-rate="0.5">0,5×</button><button data-rate="1" aria-pressed="true">1×</button>
     </div>

@@ -109,7 +109,9 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   if (v.src) URL.revokeObjectURL(v.src);
   v.src = url;
   document.querySelector('[data-rate="1"]').click();
-  ov.width = w; ov.height = H;
+  // se dibuja en coordenadas del análisis (lado largo ≤ 640 px) pero a 1920: nítido en retina y en el vídeo exportado
+  const K = 1920 / Math.max(w, H);
+  ov.width = Math.round(w * K); ov.height = Math.round(H * K);
   const { pts, source } = track(kp, plates, move);
   const reps = blocks.flatMap(b => b.reps_detalle.map((r, k, a) => {
     // t pasa a ser el final de la subida: ahí acaba la rep en el vídeo, el panel y la tabla
@@ -186,7 +188,7 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   const spark = new Path2D();
   drawn.reduce((pen, p) => p.v == null ? false : (spark[pen ? 'lineTo' : 'moveTo'](X(p.t), Y(p.v)), true), false);
   const rows = [...$('reps').tBodies[0].rows], id = render.id = (render.id ?? 0) + 1;
-  let lastRow = -1;
+  let lastRow = -1, rec = null; // rec: lienzo del vídeo exportado mientras se graba
   const frame = () => {
     if (render.id !== id) return; // otro vídeo: este bucle se acaba
     requestAnimationFrame(frame);
@@ -194,7 +196,7 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     // la pose va a 10 fps y el vídeo a 30: se interpola entre los dos frames de pose más cercanos para que no salte
     const t = v.currentTime, i = t * POSE_FPS, a = kp[Math.floor(i)], b = kp[Math.ceil(i)];
     const f = a && b ? a.map((p, j) => [lerp(p[0], b[j][0], i % 1), lerp(p[1], b[j][1], i % 1)]) : a ?? b;
-    g.clearRect(0, 0, w, H);
+    g.setTransform(K, 0, 0, K, 0, 0); g.clearRect(0, 0, w, H);
     g.lineCap = g.lineJoin = 'round';
     if (f) { // esqueleto: hombros y caderas en blanco, lado izquierdo lila, derecho azul, articulaciones con punto
       g.lineWidth = w / 250;
@@ -250,8 +252,40 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
     setHead(t, vNow, f && hip(f));
     setCoach(f, vNow, k, done);
     if (k !== lastRow) { rows[lastRow]?.classList.remove('now'); rows[k]?.classList.add('now'); lastRow = k; }
+    if (rec) { rec.drawImage(v, 0, 0, ov.width, ov.height); rec.drawImage(ov, 0, 0); } // exportando: el frame con todo encima
   };
   frame();
+
+  // Exportar: el vídeo con esqueleto, trayectoria y HUD grabados encima, en tiempo real (tarda lo que dura el vídeo).
+  // ponytail: sin audio, Safari no tiene video.captureStream; se añadiría con WebAudio si se echa de menos
+  const exp = $('export');
+  const idle = () => Object.assign(exp, { disabled: false, textContent: 'Exportar vídeo', onclick: () => record().catch(e => {
+    say(`No se pudo exportar: ${e.message}`); idle();
+  }) });
+  idle();
+  exp.hidden = !(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
+  async function record() {
+    const c = Object.assign(document.createElement('canvas'), { width: ov.width, height: ov.height }), muted = v.muted;
+    const mimeType = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t));
+    const mr = new MediaRecorder(c.captureStream(30), { mimeType, videoBitsPerSecond: 8e6 }), chunks = [];
+    mr.ondataavailable = e => chunks.push(e.data);
+    Object.assign(exp, { disabled: true, textContent: 'Grabando…' });
+    say('Exportando: deja la pantalla encendida hasta que acabe el vídeo.');
+    document.querySelector('[data-rate="1"]').click();
+    v.pause(); v.muted = true; // en silencio el móvil deja reproducir sin esperar otro toque
+    if (v.currentTime) { v.currentTime = 0; await new Promise(r => v.addEventListener('seeked', r, { once: true })); }
+    rec = c.getContext('2d'); mr.start();
+    try {
+      await v.play();
+      await new Promise(r => v.addEventListener('ended', r, { once: true }));
+    } finally { rec = null; v.muted = muted; await new Promise(r => { mr.onstop = r; mr.stop(); }); }
+    const type = mr.mimeType.split(';')[0], file = new File(chunks, `wodvi.${type === 'video/mp4' ? 'mp4' : 'webm'}`, { type });
+    say('');
+    // compartir pide un toque reciente y grabar ha durado lo que el vídeo: por eso guardar es un segundo toque
+    Object.assign(exp, { disabled: false, textContent: 'Guardar vídeo', onclick: () => navigator.canShare?.({ files: [file] })
+      ? navigator.share({ files: [file] }).catch(() => {})
+      : Object.assign(document.createElement('a'), { href: URL.createObjectURL(file), download: file.name }).click() });
+  }
 }
 
 // Seguimiento por rep: cada rep entra como un círculo numerado según su velocidad de subida en cuanto termina
