@@ -179,6 +179,12 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   hx.oninput = () => { label(); v.pause(); v.currentTime = reps[hx.value - 1].t + 0.05; };
   label();
   $('heatKey').hidden = reps.length < 2;
+  // tarjeta del HUD arriba a la izquierda: texto en el 36 % izquierdo, la curva de velocidad del vídeo entero en el resto
+  const S = Math.min(w, H), pad = S * 0.04, cw = Math.min(w - 2 * pad, S * 0.92), ch = S * 0.24;
+  const vTop = Math.max(0.1, ...drawn.map(p => Math.abs(p.v ?? 0)));
+  const X = t => pad + cw * (0.36 + (0.6 * t) / dur), Y = vv => pad + ch / 2 - (vv / vTop) * ch * 0.4;
+  const spark = new Path2D();
+  drawn.reduce((pen, p) => p.v == null ? false : (spark[pen ? 'lineTo' : 'moveTo'](X(p.t), Y(p.v)), true), false);
   const rows = [...$('reps').tBodies[0].rows], id = render.id = (render.id ?? 0) + 1;
   let lastRow = -1;
   const frame = () => {
@@ -225,17 +231,21 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
       g.beginPath(); g.arc(p.x, p.y, w / 80, 0, 2 * Math.PI);
       g.fillStyle = col; g.fill(); g.lineWidth = w / 300; g.strokeStyle = '#000'; g.stroke();
     }
-    // al acabar una rep, su velocidad en una etiqueta junto a su punto más alto durante 1,5 s
-    if (last?.vUp != null && t - last.t < 1.5 && paths[done - 1].length) {
-      const p = paths[done - 1].at(-1), txt = `R${done} · ${num(last.vUp, 2)} m/s`, fs = Math.round(w / 30);
-      g.font = `600 ${fs}px system-ui, sans-serif`;
-      const bw = g.measureText(txt).width + fs, bh = fs * 1.7;
-      const bx = Math.min(w - bw - 4, Math.max(4, p.x - bw / 2)), by = Math.max(4, p.y - bh - w / 25);
-      g.beginPath(); g.roundRect(bx, by, bw, bh, bh / 2); g.fillStyle = heat(done - 1); g.fill();
-      g.fillStyle = ink(heatRGB(done - 1)); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText(txt, bx + bw / 2, by + bh / 2);
-    }
     const vNow = trail.at(-1)?.v;
+    // HUD: reps hechas, velocidad media de la última (sube de 0 a su valor en 0,3 s) y la curva con el cabezal
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.beginPath(); g.roundRect(pad, pad, cw, ch, ch / 8); g.fill();
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+    const tx = pad + ch * 0.15, font = (wt, k) => `${wt} ${Math.round(ch * k)}px system-ui, sans-serif`;
+    if (reps.length) { g.fillStyle = '#fff'; g.font = font(500, 0.16); g.fillText(`${done}/${reps.length} reps`, tx, pad + ch * 0.28); }
+    if (last?.vUp != null) {
+      g.fillStyle = accent; g.font = font(700, 0.38);
+      g.fillText(num(last.vUp * (v.paused ? 1 : Math.min(1, (t - last.t) / 0.3)), 2), tx, pad + ch * 0.7); // en pausa, la cifra entera
+    }
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.font = font(400, 0.11); g.fillText('vel. media (m/s)', tx, pad + ch * 0.88);
+    g.lineWidth = S / 300; g.strokeStyle = accent; g.stroke(spark);
+    const px = X(t);
+    g.lineWidth = S / 500; g.strokeStyle = '#fff'; g.beginPath(); g.moveTo(px, pad + ch * 0.08); g.lineTo(px, pad + ch * 0.92); g.stroke();
+    if (vNow != null) { g.beginPath(); g.arc(px, Y(vNow), S / 120, 0, 2 * Math.PI); g.fillStyle = '#fff'; g.fill(); }
     setStrip(done);
     setHead(t, vNow, f && hip(f));
     setCoach(f, vNow, k, done);
