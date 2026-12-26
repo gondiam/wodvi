@@ -39,7 +39,14 @@ const { pts } = track(up, [], 'back squat');
 assert.ok(Math.abs(pts[5].v - 0.5) < 1e-9, `velocidad ${pts[5].v}`);
 assert.equal(pts[0].v, null, 'sin vecinos no hay velocidad');
 const rise = [100, 80, 60, 40, 20, 20, 19, 20, 20].map((y, i) => ({ t: i / 10, y }));
-assert.equal(ascent(rise, { abajo: 0, t: 0.8 }).at(-1).t, 0.4, 'la subida acaba al llegar arriba, no tras el descanso');
+const asc = ascent(rise, { abajo: 0, t: 0.8 }, 0.01); // 20 px cada 0,1 s × 0,01 m/px = 2 m/s
+assert.equal(asc.up.at(-1).t, 0.4, 'la subida acaba al llegar arriba, no tras el descanso');
+assert.ok(Math.abs(asc.v - 2) < 1e-9, `media ${asc.v}: recorrido entre tiempo, sin el descanso de arriba`);
+// Arrancada: 1 s con la barra en el suelo, tirón a 2 m/s, recepción que baja un poco y levantarse con la barra arriba.
+const snatch = [...Array(10).fill(100), 80, 60, 40, 20, 25, 25, 15, 10, 10].map((y, i) => ({ t: i / 10, y }));
+const sn = ascent(snatch, { abajo: 0, t: 1.8 }, 0.01);
+assert.ok(Math.abs(sn.v - 2) < 1e-9, `arrancada ${sn.v}: ni la barra quieta en el suelo ni el levantarse cuentan`);
+assert.equal(sn.up.at(-1).t, 1.3, 'la subida de la arrancada acaba en la recepción');
 const few = [0, 4].map(i => ({ i, x: 0, y: 0, d: 100 }));
 assert.equal(track(up, few, 'back squat').source, 'la cadera', 'discos sueltos no cuentan como barra');
 console.log('web ok');

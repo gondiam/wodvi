@@ -114,12 +114,12 @@ function render({ url, kp, plates, blocks, w, h: H, dur, move }) {
   // se dibuja en coordenadas del análisis (lado largo ≤ 640 px) pero a 1920: nítido en retina y en el vídeo exportado
   const K = 1920 / Math.max(w, H);
   ov.width = Math.round(w * K); ov.height = Math.round(H * K);
-  const { pts, source } = track(kp, plates, move);
+  const { pts, source, mpp } = track(kp, plates, move);
   const reps = blocks.flatMap(b => b.reps_detalle.map((r, k, a) => {
     // t pasa a ser el final de la subida: ahí acaba la rep en el vídeo, el panel y la tabla
-    const up = ascent(pts, r), vs = up.map(p => p.v).filter(x => x != null);
+    const { up, v: vUp } = ascent(pts, r, mpp), vs = up.map(p => p.v).filter(x => x != null);
     return { ...r, t: up.at(-1)?.t ?? r.t, move: b.movimiento, from: k ? a[k - 1].t : Math.max(b.desde_s, r.abajo - 1.5),
-      secs: k ? r.t - a[k - 1].t : null, vUp: avg(vs), vMax: vs.length ? Math.max(...vs) : null };
+      secs: k ? r.t - a[k - 1].t : null, vUp, vMax: vs.length ? Math.max(...vs) : null };
   }));
   $('stage').classList.toggle('side', H > w); // vídeo vertical: panel al lado; apaisado: debajo
 

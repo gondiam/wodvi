@@ -116,7 +116,7 @@ export function track(kp, plates, move) {
   const mpp = disc ? PLATE_M / median(plates.map(p => p.d)) : valid.length ? TORSO_M / median(valid.map(torso)) : 0;
   const s = disc ? 1 : 2; // el disco va a 5 fps y la pose a 10: los dos vecinos quedan a ~0,2 s
   return {
-    source: disc ? 'el disco' : POINT_NAME[sig],
+    source: disc ? 'el disco' : POINT_NAME[sig], mpp,
     pts: pts.map((p, k) => {
       const a = pts[k - s], b = pts[k + s];
       const v = a && b && b.i - a.i <= 3 * s * (disc ? 2 : 1) ? (a.y - b.y) * mpp / ((b.i - a.i) / POSE_FPS) : null;
@@ -125,13 +125,21 @@ export function track(kp, plates, move) {
   };
 }
 
-// Puntos de la subida de una rep, hasta que el punto seguido llega al 95 % de su altura máxima. La cima de countReps es
-// el punto más alto de toda la fase de arriba, descanso incluido: alargaba la subida y diluía su velocidad media.
-export function ascent(pts, r) {
-  const seg = pts.filter(p => p.t >= r.abajo && p.t <= r.t);
-  if (!seg.length) return seg;
-  const lo = seg[0].y, hi = Math.min(...seg.map(p => p.y)); // y hacia abajo
-  return seg.slice(0, seg.findIndex(p => p.y <= hi + 0.05 * (lo - hi)) + 1);
+// Subida de una rep: desde que el punto seguido arranca hasta su primera parada pasada la mitad del recorrido (arriba en
+// una sentadilla, en la recepción en una arrancada), así no entran ni la barra quieta en el suelo ni el levantarse después.
+// Su velocidad media es recorrido entre tiempo del 2 % al 98 % de la subida, con los cruces interpolados entre muestras:
+// la media de la velocidad de cada muestra metía la barra parada de los extremos y salía un 10-15 % baja.
+export function ascent(pts, r, mpp) {
+  const seg = pts.filter(p => p.t >= r.abajo && p.t <= r.t), none = { up: seg, v: null };
+  if (seg.length < 3) return none;
+  const lo = Math.max(...seg.map(p => p.y)), hi = Math.min(...seg.map(p => p.y)); // y hacia abajo
+  const e = seg.findIndex((p, k) => lo - p.y >= 0.5 * (lo - hi) && (seg[k + 1]?.y ?? Infinity) >= p.y);
+  const bot = Math.max(...seg.slice(0, e + 1).map(p => p.y)), R = bot - seg[e].y;
+  const yA = bot - 0.02 * R, yB = seg[e].y + 0.02 * R;
+  const a = seg.slice(0, e + 1).findLastIndex(p => p.y >= yA), b = seg.findIndex((p, k) => k > a && p.y <= yB);
+  if (!(R > 0) || b <= a) return none;
+  const at = (p, q, y) => p.t + ((q.t - p.t) * (p.y - y)) / (p.y - q.y); // instante en que cruza y, entre dos muestras
+  return { up: seg.slice(a, e + 1), v: ((yA - yB) * mpp) / (at(seg[b - 1], seg[b], yB) - at(seg[a], seg[a + 1], yA)) };
 }
 
 export function segments(labels) {
