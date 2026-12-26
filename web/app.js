@@ -71,6 +71,8 @@ async function run(file) {
   }
   pose.close();
   if (det) await det.release(); // libera la memoria de la GPU
+  const dur = v.duration;
+  v.removeAttribute('src'); v.load(); // suelta el decodificador: en Android el reproductor se quedaba sin vídeo
 
   const labels = [];
   for (let w = 0; w + WIN <= kp.length; w += WIN) {
@@ -81,7 +83,7 @@ async function run(file) {
   }
   const blocks = analyze(kp, labels);
   say('');
-  render({ url, kp, plates, blocks, w: c.width, h: c.height, dur: v.duration, move: move || blocks[0]?.movimiento });
+  render({ url, kp, plates, blocks, w: c.width, h: c.height, dur, move: move || blocks[0]?.movimiento });
 }
 
 async function detect(ort, det, src, { resolution: R, classes }) {
